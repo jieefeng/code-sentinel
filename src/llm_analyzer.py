@@ -9,6 +9,8 @@ from pydantic import BaseModel, ValidationError
 from .models import Issue, ReviewResult, Severity, CodeLocation
 from .context_slicer import ContextSlice
 
+_VALID_SEVERITIES = {Severity.HIGH, Severity.MEDIUM, Severity.LOW, Severity.INFO}
+
 
 class IssueSchema(BaseModel):
     """Schema for a single issue in LLM output."""
@@ -238,7 +240,7 @@ class LLMAnalyzer:
         # Convert to ReviewResult
         issues = []
         for issue_data in validated.issues:
-            severity = issue_data.severity if issue_data.severity in ("HIGH", "MEDIUM", "LOW", "INFO") else "INFO"
+            severity = issue_data.severity if issue_data.severity in _VALID_SEVERITIES else Severity.INFO
 
             category = issue_data.category if issue_data.category else "OTHER"
 
