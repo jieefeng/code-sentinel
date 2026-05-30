@@ -33,9 +33,12 @@ def test_typescript_supports_file(ts_analyzer):
     """Test TypeScript file support detection."""
     assert ts_analyzer.supports_file("main.ts") is True
     assert ts_analyzer.supports_file("main.tsx") is True
+    assert ts_analyzer.supports_file("main.js") is True
+    assert ts_analyzer.supports_file("main.jsx") is True
+    assert ts_analyzer.supports_file("main.mjs") is True
+    assert ts_analyzer.supports_file("main.cjs") is True
     assert ts_analyzer.supports_file("main.py") is False
     assert ts_analyzer.supports_file("main.java") is False
-    assert ts_analyzer.supports_file("main.js") is False
 
 
 def test_typescript_find_function_at_line(ts_analyzer):
