@@ -91,13 +91,11 @@ class GitHubClient:
         for file_data in files_data:
             filename = file_data["filename"]
 
-            # Use language registry to check if file is supported
-            if not self.language_registry.is_supported_file(filename):
-                continue
-
-            # Get language type from registry
+            # Use language registry to check if file is supported and get analyzer
             analyzer = self.language_registry.get_analyzer_for_file(filename)
-            language = analyzer.LANGUAGE_NAME if analyzer else None
+            if analyzer is None:
+                continue
+            language = analyzer.LANGUAGE_NAME
 
             change = FileChange(
                 filename=filename,
