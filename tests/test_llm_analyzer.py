@@ -4,7 +4,7 @@ import json
 
 from src.llm_analyzer import LLMAnalyzer
 from src.context_slicer import ContextSlice
-from src.models import Severity, Category
+from src.models import Severity
 
 
 def test_build_prompt():
@@ -56,7 +56,7 @@ def test_parse_response_valid():
     assert result.summary == "测试总结"
     assert len(result.issues) == 1
     assert result.issues[0].severity == Severity.HIGH
-    assert result.issues[0].category == Category.TRANSACTION
+    assert result.issues[0].category == "TRANSACTION"
 
 
 def test_parse_response_with_markdown():

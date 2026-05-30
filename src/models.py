@@ -1,11 +1,10 @@
 """Data models for Code Sentinel."""
 
 from dataclasses import dataclass
-from enum import Enum
 from typing import Optional
 
 
-class Severity(str, Enum):
+class Severity(str):
     """Issue severity levels."""
     HIGH = "HIGH"
     MEDIUM = "MEDIUM"
@@ -13,15 +12,8 @@ class Severity(str, Enum):
     INFO = "INFO"
 
 
-class Category(str, Enum):
-    """Issue categories for Java code review."""
-    TRANSACTION = "TRANSACTION"
-    SQL_RISK = "SQL_RISK"
-    RESOURCE_LEAK = "RESOURCE_LEAK"
-    CONCURRENCY = "CONCURRENCY"
-    EXCEPTION = "EXCEPTION"
-    SECURITY = "SECURITY"
-    OTHER = "OTHER"
+# Category is now a plain string, not limited to Java-specific categories.
+# Using strings allows different languages to use different category systems.
 
 
 @dataclass
@@ -36,8 +28,8 @@ class CodeLocation:
 class Issue:
     """A single code review issue."""
     id: str
-    severity: Severity
-    category: Category
+    severity: str  # use string instead of Severity enum
+    category: str  # use string instead of Category enum
     title: str
     description: str
     suggestion: str
@@ -69,3 +61,4 @@ class FileChange:
     status: str  # added, modified, removed
     patch: str  # diff content
     content: Optional[str] = None  # full file content
+    language: Optional[str] = None  # file language type
