@@ -6,8 +6,8 @@ from dataclasses import dataclass
 
 from tree_sitter import Tree
 
-# Note: CodeSlice will replace ContextSlice from context_slicer.py when
-# JavaContextSlicer is refactored to extend LanguageAnalyzer in a future task.
+# Note: CodeSlice replaces ContextSlice from context_slicer.py.
+# JavaContextSlicer now wraps JavaAnalyzer for backward compatibility.
 
 
 @dataclass

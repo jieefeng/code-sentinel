@@ -1,11 +1,14 @@
 """Context slicer using language-specific analyzers."""
 
+import logging
 from dataclasses import dataclass
 from typing import Optional
 
 from .models import FileChange
 from .languages.base import CodeSlice
 from .languages.registry import LanguageRegistry
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -23,18 +26,6 @@ class ContextSlice:
     end_line: int
     token_count: int
     language: str = "java"
-
-    def to_code_slice(self) -> CodeSlice:
-        """Convert to a CodeSlice instance."""
-        return CodeSlice(
-            file=self.file,
-            function_name=self.method_name,
-            function_code=self.method_code,
-            start_line=self.start_line,
-            end_line=self.end_line,
-            token_count=self.token_count,
-            language=self.language,
-        )
 
 
 class JavaContextSlicer:
@@ -97,6 +88,8 @@ class ContextSlicer:
             List of CodeSlice objects.
         """
         if not change.content or not change.patch:
+            if not change.content:
+                logger.debug(f"No content for {change.filename}, skipping slice")
             return []
 
         # Get analyzer for the file
