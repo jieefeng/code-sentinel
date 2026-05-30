@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from .models import ReviewResult, Issue, CodeLocation, Severity
+from .models import ReviewResult
 from .languages.base import CodeSlice
 
 
