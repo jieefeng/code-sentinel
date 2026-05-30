@@ -1,5 +1,6 @@
 """Base class for language-specific code analyzers."""
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
@@ -30,17 +31,34 @@ class LanguageAnalyzer(ABC):
 
     MAX_TOKENS: int = 4000  # 每个文件的 token 预算
 
-    @abstractmethod
     def extract_changed_lines(self, patch: str) -> list[int]:
-        """从 diff patch 中提取变更的行号。
+        """Extract changed line numbers from a diff patch.
 
         Args:
-            patch: Unified diff patch 字符串。
+            patch: Unified diff patch string.
 
         Returns:
-            变更行号列表（0-indexed）。
+            List of changed line numbers (0-indexed).
         """
-        pass
+        lines = []
+        current_line = 0
+
+        for line in patch.split("\n"):
+            if line.startswith("@@"):
+                # Parse hunk header: @@ -old_start,old_count +new_start,new_count @@
+                match = re.search(r"\+(\d+)", line)
+                if match:
+                    current_line = int(match.group(1)) - 1  # Convert to 0-indexed
+            elif line.startswith("+"):
+                lines.append(current_line)
+                current_line += 1
+            elif line.startswith("-"):
+                # Deleted lines don't increment current_line
+                pass
+            else:
+                current_line += 1
+
+        return lines
 
     @abstractmethod
     def find_function_at_line(self, tree: Tree, line: int) -> tuple[int, int, str]:
