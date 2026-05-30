@@ -4,7 +4,7 @@ from pathlib import Path
 
 from jinja2 import Template
 
-from .models import ReviewResult, Issue, Severity
+from .models import ReviewResult, Severity
 
 
 HTML_TEMPLATE = """<!DOCTYPE html>

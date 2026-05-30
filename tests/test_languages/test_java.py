@@ -169,7 +169,7 @@ public class Main {{
 {large_method}
 }}
 """
-    patch = f"""@@ -3,1 +3,2 @@
+    patch = """@@ -3,1 +3,2 @@
          System.out.println("line 0");
 +        // added comment"""
 
