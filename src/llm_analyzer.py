@@ -238,10 +238,7 @@ class LLMAnalyzer:
         # Convert to ReviewResult
         issues = []
         for issue_data in validated.issues:
-            try:
-                severity = Severity(issue_data.severity)
-            except ValueError:
-                severity = Severity.INFO
+            severity = issue_data.severity if issue_data.severity in ("HIGH", "MEDIUM", "LOW", "INFO") else "INFO"
 
             category = issue_data.category if issue_data.category else "OTHER"
 
