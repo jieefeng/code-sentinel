@@ -33,10 +33,11 @@ def test_typescript_supports_file(ts_analyzer):
     """Test TypeScript file support detection."""
     assert ts_analyzer.supports_file("main.ts") is True
     assert ts_analyzer.supports_file("main.tsx") is True
-    assert ts_analyzer.supports_file("main.js") is True
-    assert ts_analyzer.supports_file("main.jsx") is True
-    assert ts_analyzer.supports_file("main.mjs") is True
-    assert ts_analyzer.supports_file("main.cjs") is True
+    # JavaScript extensions are handled by JavaScriptAnalyzer, not TypeScriptAnalyzer
+    assert ts_analyzer.supports_file("main.js") is False
+    assert ts_analyzer.supports_file("main.jsx") is False
+    assert ts_analyzer.supports_file("main.mjs") is False
+    assert ts_analyzer.supports_file("main.cjs") is False
     assert ts_analyzer.supports_file("main.py") is False
     assert ts_analyzer.supports_file("main.java") is False
 

@@ -56,13 +56,14 @@ def test_registry_get_analyzer_for_file(registry):
     assert registry.get_analyzer_for_file("main.pyw") is not None
     assert isinstance(registry.get_analyzer_for_file("main.pyw"), PythonAnalyzer)
 
-    # TypeScript files
+    # TypeScript files (.ts, .tsx)
     assert registry.get_analyzer_for_file("main.ts") is not None
     assert isinstance(registry.get_analyzer_for_file("main.ts"), TypeScriptAnalyzer)
     assert registry.get_analyzer_for_file("main.tsx") is not None
     assert isinstance(registry.get_analyzer_for_file("main.tsx"), TypeScriptAnalyzer)
 
-    # JavaScript files
+    # JavaScript files (.js, .jsx, .mjs, .cjs) - resolved to JavaScriptAnalyzer
+    # because JavaScriptAnalyzer is registered after TypeScriptAnalyzer
     assert registry.get_analyzer_for_file("main.js") is not None
     assert isinstance(registry.get_analyzer_for_file("main.js"), JavaScriptAnalyzer)
     assert registry.get_analyzer_for_file("main.jsx") is not None

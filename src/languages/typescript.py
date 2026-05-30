@@ -150,10 +150,10 @@ class _TreeSitterAnalyzerBase(LanguageAnalyzer):
 
 
 class TypeScriptAnalyzer(_TreeSitterAnalyzerBase):
-    """TypeScript/JavaScript-specific code analyzer using tree-sitter AST parsing."""
+    """TypeScript-specific code analyzer using tree-sitter AST parsing."""
 
     LANGUAGE_NAME = "typescript"
-    FILE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]
+    FILE_EXTENSIONS = [".ts", ".tsx"]  # Only TypeScript files, not JavaScript
 
     def __init__(self):
         """Initialize the TypeScript analyzer."""
