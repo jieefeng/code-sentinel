@@ -5,7 +5,6 @@ from unittest.mock import Mock, patch
 from src.github_client import GitHubClient
 from src.context_slicer import ContextSlicer
 from src.languages.registry import LanguageRegistry
-from src.models import FileChange
 
 
 @pytest.fixture
@@ -54,26 +53,6 @@ def test_multi_language_pr_processing(github_client, context_slicer):
     ]
     mock_files_response.raise_for_status = Mock()
 
-    # Mock file content responses
-    def mock_get_content(url, params=None):
-        mock_response = Mock()
-        mock_response.raise_for_status = Mock()
-
-        if "main.py" in url:
-            mock_response.json.return_value = {
-                "content": "ZGVmIGZ1bmN0aW9uMSgpOgogICAgcHJpbnQoJ2hlbGxvJykKICAgIHJldHVybiBUcnVl"  # base64 encoded
-            }
-        elif "Main.java" in url:
-            mock_response.json.return_value = {
-                "content": "cHVibGljIGNsYXNzIE1haW4gewogICAgcHVibGljIHZvaWQgbWV0aG9kMSgpIHsKICAgICAgICBTeXN0ZW0ub3V0LnByaW50bG4oJ2hlbGxvJyk7CiAgICB9Cn0="  # base64 encoded
-            }
-        elif "app.ts" in url:
-            mock_response.json.return_value = {
-                "content": "ZnVuY3Rpb24gZnVuY3Rpb24xKCkgewogICAgY29uc29sZS5sb2coJ2hlbGxvJyk7Cn0="  # base64 encoded
-            }
-
-        return mock_response
-
     with patch.object(github_client.session, 'get') as mock_get:
         # Mock the files endpoint
         mock_get.return_value = mock_files_response
@@ -89,9 +68,6 @@ def test_multi_language_pr_processing(github_client, context_slicer):
         assert filenames["src/main.py"] == "python"
         assert filenames["src/Main.java"] == "java"
         assert filenames["src/app.ts"] == "typescript"
-
-        # Mock file content fetching
-        mock_get.side_effect = mock_get_content
 
         # Fetch content for each file
         for change in changes:
@@ -109,16 +85,16 @@ def test_multi_language_pr_processing(github_client, context_slicer):
         assert len(slices) == 3
 
         # Verify each language produced slices
-        languages = {slice.language for slice in slices}
+        languages = {code_slice.language for code_slice in slices}
         assert "python" in languages
         assert "java" in languages
         assert "typescript" in languages
 
         # Verify slice content
-        for slice in slices:
-            assert slice.function_name != ""
-            assert slice.function_code != ""
-            assert slice.token_count > 0
+        for code_slice in slices:
+            assert code_slice.function_name != ""
+            assert code_slice.function_code != ""
+            assert code_slice.token_count > 0
 
 
 def test_single_language_pr_processing(github_client, context_slicer):
