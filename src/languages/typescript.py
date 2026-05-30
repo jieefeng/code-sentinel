@@ -53,6 +53,8 @@ def _extract_function_name(node) -> str:
 class _TreeSitterAnalyzerBase(LanguageAnalyzer):
     """Base class for tree-sitter based analyzers (TypeScript/JavaScript)."""
 
+    parser: Parser
+
     def find_function_at_line(self, tree: Tree, line: int) -> tuple[int, int, str]:
         """Find the function containing the given line.
 

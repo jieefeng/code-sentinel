@@ -110,8 +110,6 @@ class LLMAnalyzer:
         # This is a placeholder implementation
         # In a real implementation, this would call an LLM API
 
-        prompt = self.build_prompt(slices, pr_title, pr_description)
-
         # For now, return a mock result
         return ReviewResult(
             summary=f"Analyzed {len(slices)} code slices",

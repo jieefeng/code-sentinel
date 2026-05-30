@@ -173,7 +173,7 @@ def test_slice_file_token_budget(analyzer):
     code = f"""
 {large_function}
 """
-    patch = f"""@@ -2,1 +2,2 @@
+    patch = """@@ -2,1 +2,2 @@
      print("line 0")
 +    # added comment"""
 
