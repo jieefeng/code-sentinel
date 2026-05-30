@@ -1,7 +1,7 @@
 """Tests for context slicer."""
 
 import pytest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 from src.context_slicer import ContextSlicer
 from src.models import FileChange
 from src.languages.registry import LanguageRegistry
@@ -197,3 +197,33 @@ def test_slice_files_mixed_languages(slicer, mock_registry):
     assert len(slices) == 2
     assert slices[0].language == "python"
     assert slices[1].language == "java"
+
+
+def test_slice_file_integration():
+    """Integration test: ContextSlicer + LanguageRegistry + JavaAnalyzer."""
+    slicer = ContextSlicer()  # Uses real LanguageRegistry
+
+    code = """
+public class Main {
+    public void method1() {
+        System.out.println("method1");
+    }
+}
+"""
+    patch = """@@ -3,1 +3,2 @@
+     public void method1() {
++        // added comment
+         System.out.println("method1");"""
+
+    change = FileChange(
+        filename="Main.java",
+        status="modified",
+        patch=patch,
+        content=code,
+        language="java",
+    )
+
+    slices = slicer.slice_file(change)
+    assert len(slices) == 1
+    assert slices[0].function_name == "method1"
+    assert slices[0].language == "java"
