@@ -1,7 +1,5 @@
 """Python language analyzer using tree-sitter."""
 
-import re
-
 import tree_sitter_python as tspython
 from tree_sitter import Language, Parser, Tree
 
@@ -17,35 +15,6 @@ class PythonAnalyzer(LanguageAnalyzer):
     def __init__(self):
         """Initialize the Python analyzer."""
         self.parser = Parser(Language(tspython.language()))
-
-    def extract_changed_lines(self, patch: str) -> list[int]:
-        """Extract changed line numbers from a diff patch.
-
-        Args:
-            patch: Unified diff patch string.
-
-        Returns:
-            List of changed line numbers (0-indexed).
-        """
-        lines = []
-        current_line = 0
-
-        for line in patch.split("\n"):
-            if line.startswith("@@"):
-                # Parse hunk header: @@ -old_start,old_count +new_start,new_count @@
-                match = re.search(r"\+(\d+)", line)
-                if match:
-                    current_line = int(match.group(1)) - 1  # Convert to 0-indexed
-            elif line.startswith("+"):
-                lines.append(current_line)
-                current_line += 1
-            elif line.startswith("-"):
-                # Deleted lines don't increment current_line
-                pass
-            else:
-                current_line += 1
-
-        return lines
 
     def find_function_at_line(self, tree: Tree, line: int) -> tuple[int, int, str]:
         """Find the function containing the given line.
@@ -72,6 +41,13 @@ class PythonAnalyzer(LanguageAnalyzer):
                         if child.type == "identifier":
                             function_name = child.text.decode("utf-8")
                             break
+
+                    # Check children for a more specific match (nested functions)
+                    for child in node.children:
+                        result = find_function(child)
+                        if result[2]:  # If a deeper function found
+                            return result
+
                     return start_row, end_row, function_name
 
             # Check children
