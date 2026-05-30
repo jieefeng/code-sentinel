@@ -3,7 +3,7 @@
 import re
 
 import tree_sitter_java as tsjava
-from tree_sitter import Language, Parser
+from tree_sitter import Language, Parser, Tree
 
 from .base import LanguageAnalyzer, CodeSlice
 
@@ -47,7 +47,7 @@ class JavaAnalyzer(LanguageAnalyzer):
 
         return lines
 
-    def find_function_at_line(self, tree, line: int) -> tuple[int, int, str]:
+    def find_function_at_line(self, tree: Tree, line: int) -> tuple[int, int, str]:
         """Find the method containing the given line.
 
         Args:
