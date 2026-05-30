@@ -60,10 +60,10 @@ def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, outp
         # Get file changes
         click.echo("Fetching file changes...")
         changes = github_client.get_pr_files(owner, repo, pr_number)
-        click.echo(f"Found {len(changes)} Java files to analyze")
+        click.echo(f"Found {len(changes)} files to analyze")
 
         if not changes:
-            click.echo("No Java files found in this PR.")
+            click.echo("No supported files found in this PR.")
             return
 
         # Get file contents and slice context

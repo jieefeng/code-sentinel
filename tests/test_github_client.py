@@ -98,10 +98,12 @@ def test_get_pr_files_unsupported_file(client, mock_registry):
     ]
     mock_response.raise_for_status = Mock()
 
-    def mock_is_supported(filename):
-        return filename.endswith(".py")
+    def mock_get_analyzer(filename):
+        if filename.endswith(".py"):
+            return Mock(LANGUAGE_NAME="python")
+        return None
 
-    mock_registry.is_supported_file.side_effect = mock_is_supported
+    mock_registry.get_analyzer_for_file.side_effect = mock_get_analyzer
 
     with patch.object(client.session, "get", return_value=mock_response):
         changes = client.get_pr_files("owner", "repo", 123)
