@@ -3,6 +3,11 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
+from tree_sitter import Tree
+
+# Note: CodeSlice will replace ContextSlice from context_slicer.py when
+# JavaContextSlicer is refactored to extend LanguageAnalyzer in a future task.
+
 
 @dataclass
 class CodeSlice:
@@ -38,7 +43,7 @@ class LanguageAnalyzer(ABC):
         pass
 
     @abstractmethod
-    def find_function_at_line(self, tree, line: int) -> tuple[int, int, str]:
+    def find_function_at_line(self, tree: Tree, line: int) -> tuple[int, int, str]:
         """查找包含指定行的函数/方法。
 
         Args:
