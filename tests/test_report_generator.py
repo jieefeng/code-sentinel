@@ -5,7 +5,6 @@ from src.models import (
     ReviewResult,
     Issue,
     Severity,
-    Category,
     CodeLocation,
 )
 
@@ -20,7 +19,7 @@ def test_generate_html():
             Issue(
                 id="ISS-001",
                 severity=Severity.HIGH,
-                category=Category.TRANSACTION,
+                category="TRANSACTION",
                 title="测试问题",
                 description="测试描述",
                 suggestion="测试建议",

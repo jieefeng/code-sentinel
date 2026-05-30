@@ -1,8 +1,8 @@
 """Tests for data models."""
 
+import pytest
 from src.models import (
     Severity,
-    Category,
     CodeLocation,
     Issue,
     ReviewResult,
@@ -11,73 +11,82 @@ from src.models import (
 )
 
 
-def test_severity_enum():
-    """Test Severity enum values."""
+def test_severity_values():
+    """Test severity level values."""
     assert Severity.HIGH == "HIGH"
     assert Severity.MEDIUM == "MEDIUM"
     assert Severity.LOW == "LOW"
     assert Severity.INFO == "INFO"
 
 
-def test_category_enum():
-    """Test Category enum values."""
-    assert Category.TRANSACTION == "TRANSACTION"
-    assert Category.SQL_RISK == "SQL_RISK"
-    assert Category.RESOURCE_LEAK == "RESOURCE_LEAK"
-
-
 def test_code_location():
     """Test CodeLocation creation."""
-    loc = CodeLocation(file="test.java", start_line=10, end_line=20)
-    assert loc.file == "test.java"
-    assert loc.start_line == 10
-    assert loc.end_line == 20
+    location = CodeLocation(file="test.py", start_line=10, end_line=20)
+    assert location.file == "test.py"
+    assert location.start_line == 10
+    assert location.end_line == 20
 
 
-def test_issue():
-    """Test Issue creation."""
+def test_issue_creation():
+    """Test Issue creation with string category."""
+    location = CodeLocation(file="test.py", start_line=10, end_line=20)
     issue = Issue(
-        id="ISS-001",
-        severity=Severity.HIGH,
-        category=Category.TRANSACTION,
+        id="TEST-001",
+        severity="HIGH",
+        category="SECURITY",
         title="Test Issue",
         description="Test description",
-        suggestion="Test suggestion",
-        location=CodeLocation(file="test.java", start_line=10, end_line=20),
-        confidence=0.95,
+        suggestion="Fix it",
+        location=location,
+        confidence=0.9,
     )
-    assert issue.id == "ISS-001"
-    assert issue.severity == Severity.HIGH
-    assert issue.confidence == 0.95
+    assert issue.id == "TEST-001"
+    assert issue.severity == "HIGH"
+    assert issue.category == "SECURITY"
+    assert issue.confidence == 0.9
 
 
 def test_review_result():
     """Test ReviewResult creation."""
     result = ReviewResult(summary="Test summary", issues=[])
     assert result.summary == "Test summary"
-    assert len(result.issues) == 0
+    assert result.issues == []
 
 
 def test_pr_info():
     """Test PRInfo creation."""
-    pr = PRInfo(
-        owner="testuser",
+    pr_info = PRInfo(
+        owner="testowner",
         repo="testrepo",
-        number=1,
+        number=123,
         title="Test PR",
         description="Test description",
     )
-    assert pr.owner == "testuser"
-    assert pr.number == 1
+    assert pr_info.owner == "testowner"
+    assert pr_info.repo == "testrepo"
+    assert pr_info.number == 123
 
 
 def test_file_change():
-    """Test FileChange creation."""
+    """Test FileChange creation with language field."""
     change = FileChange(
-        filename="test.java",
+        filename="test.py",
         status="modified",
-        patch="@@ -1, +1 @@",
+        patch="@@",
+        content="def test(): pass",
+        language="python",
     )
-    assert change.filename == "test.java"
+    assert change.filename == "test.py"
     assert change.status == "modified"
-    assert change.content is None
+    assert change.language == "python"
+
+
+def test_file_change_without_language():
+    """Test FileChange creation without language field."""
+    change = FileChange(
+        filename="test.py",
+        status="modified",
+        patch="@@",
+        content="def test(): pass",
+    )
+    assert change.language is None

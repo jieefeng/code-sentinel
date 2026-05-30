@@ -61,11 +61,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                 <div class="flex items-center justify-between mb-4">
                     <h3 class="text-lg font-semibold text-gray-800">{{ issue.title }}</h3>
                     <div class="flex space-x-2">
-                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-{{ issue.severity.value|lower }}">
-                            {{ issue.severity.value }}
+                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-{{ issue.severity|lower }}">
+                            {{ issue.severity }}
                         </span>
                         <span class="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
-                            {{ issue.category.value }}
+                            {{ issue.category }}
                         </span>
                     </div>
                 </div>

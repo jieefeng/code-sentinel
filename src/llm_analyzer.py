@@ -6,7 +6,7 @@ from typing import Optional
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from .models import Issue, ReviewResult, Severity, Category, CodeLocation
+from .models import Issue, ReviewResult, Severity, CodeLocation
 from .context_slicer import ContextSlice
 
 
@@ -205,7 +205,7 @@ class LLMAnalyzer:
                     Issue(
                         id="ISS-000",
                         severity=Severity.INFO,
-                        category=Category.OTHER,
+                        category="OTHER",
                         title="LLM 输出解析失败",
                         description=f"无法解析 LLM 输出: {str(e)}",
                         suggestion="请检查 LLM API 配置",
@@ -225,7 +225,7 @@ class LLMAnalyzer:
                     Issue(
                         id="ISS-000",
                         severity=Severity.INFO,
-                        category=Category.OTHER,
+                        category="OTHER",
                         title="LLM 输出格式错误",
                         description=f"LLM 输出不符合预期格式: {str(e)}",
                         suggestion="请检查 Prompt 配置",
@@ -243,10 +243,7 @@ class LLMAnalyzer:
             except ValueError:
                 severity = Severity.INFO
 
-            try:
-                category = Category(issue_data.category)
-            except ValueError:
-                category = Category.OTHER
+            category = issue_data.category if issue_data.category else "OTHER"
 
             issues.append(Issue(
                 id=issue_data.id,
