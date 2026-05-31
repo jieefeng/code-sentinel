@@ -64,6 +64,28 @@ def test_build_prompt_multi_language():
     assert "test.py" in prompt
 
 
+def test_build_prompt_includes_traceability_fields():
+    """Test that prompt asks LLM for traceability fields."""
+    analyzer = LLMAnalyzer(api_key="test", api_url="https://api.example.com")
+
+    slices = [
+        CodeSlice(
+            file="Test.java",
+            function_name="testMethod",
+            function_code="public void test() { }",
+            start_line=1,
+            end_line=1,
+            token_count=10,
+            language="java",
+        )
+    ]
+
+    prompt = analyzer.build_prompt(slices, "Test PR", "Test description")
+    assert "code_snippet" in prompt
+    assert "function_name" in prompt
+    assert "diff_hunk" in prompt
+
+
 def test_repair_json():
     """Test JSON repair functionality."""
     analyzer = LLMAnalyzer(api_key="test", api_url="https://api.example.com")
