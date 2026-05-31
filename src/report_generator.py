@@ -17,6 +17,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/prism.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/components/prism-java.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/components/prism-diff.min.js"></script>
     <style>
         .severity-high { background-color: #fee2e2; color: #991b1b; }
         .severity-medium { background-color: #fef3c7; color: #92400e; }
@@ -71,6 +72,31 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                 </div>
 
                 <p class="text-gray-700 mb-4">{{ issue.description }}</p>
+
+                {% if issue.code_snippet %}
+                <div class="traceability-section mb-4 border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="bg-gray-50 px-4 py-2 border-b border-gray-200 flex items-center gap-2">
+                        <span class="text-gray-500 text-xs font-medium">📍 上下文</span>
+                        {% if issue.function_name %}
+                        <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium">{{ issue.function_name }}</code>
+                        {% endif %}
+                        <span class="text-gray-400 text-xs ml-auto">{{ issue.location.file }}:{{ issue.location.start_line }}-{{ issue.location.end_line }}</span>
+                    </div>
+                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
+                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>{{ issue.code_snippet }}</code></pre>
+                    </div>
+                    {% if issue.diff_hunk %}
+                    <details class="border-t border-gray-200">
+                        <summary class="bg-gray-50 px-4 py-2 cursor-pointer text-xs text-gray-500 font-medium select-none">
+                            🔀 Diff 变更 <span class="text-gray-400">(点击展开)</span>
+                        </summary>
+                        <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
+                            <pre class="text-xs leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>{{ issue.diff_hunk }}</code></pre>
+                        </div>
+                    </details>
+                    {% endif %}
+                </div>
+                {% endif %}
 
                 <div class="bg-gray-50 rounded-lg p-4 mb-4">
                     <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
