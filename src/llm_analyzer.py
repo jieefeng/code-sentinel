@@ -101,14 +101,20 @@ class LLMAnalyzer:
 
         # Validate schema
         try:
-            # Convert location dict to CodeLocation
+            # Convert issues
+            issues = []
             if "issues" in data:
-                for issue in data["issues"]:
-                    if "location" in issue and isinstance(issue["location"], dict):
-                        issue["location"] = CodeLocation(**issue["location"])
+                for issue_data in data["issues"]:
+                    # Convert location dict to CodeLocation
+                    if "location" in issue_data and isinstance(issue_data["location"], dict):
+                        issue_data["location"] = CodeLocation(**issue_data["location"])
+                    # Convert issue dict to Issue object
+                    if isinstance(issue_data, dict):
+                        issue = Issue(**issue_data)
+                        issues.append(issue)
 
-            result = ReviewResult(**data)
-        except (ValidationError, TypeError) as e:
+            result = ReviewResult(summary=data["summary"], issues=issues)
+        except (ValidationError, TypeError, KeyError) as e:
             raise ValueError(f"Failed to validate schema: {e}")
 
         return result
