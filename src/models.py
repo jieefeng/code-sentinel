@@ -62,3 +62,12 @@ class FileChange:
     patch: str  # diff content
     content: Optional[str] = None  # full file content
     language: Optional[str] = None  # file language type
+
+
+@dataclass
+class ConfidenceThreshold:
+    """Confidence threshold configuration."""
+    high: float = 0.8
+    medium: float = 0.6
+    low: float = 0.4
+    info: float = 0.2
