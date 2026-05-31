@@ -6,7 +6,7 @@ from src.github_client import GitHubClient
 from src.context_slicer import JavaContextSlicer
 from src.llm_analyzer import LLMAnalyzer
 from src.report_generator import ReportGenerator
-from src.models import FileChange, ReviewResult, Issue, Severity, Category, CodeLocation
+from src.models import FileChange, ReviewResult, Issue, Severity, CodeLocation
 
 
 def test_full_workflow():
@@ -44,7 +44,7 @@ public class Test {
             Issue(
                 id="ISS-001",
                 severity=Severity.HIGH,
-                category=Category.TRANSACTION,
+                category="TRANSACTION",
                 title="测试问题",
                 description="测试描述",
                 suggestion="测试建议",
