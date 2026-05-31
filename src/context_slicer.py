@@ -1,150 +1,116 @@
-"""Context slicer using tree-sitter for Java code analysis."""
+"""Context slicer using language-specific analyzers."""
 
+import logging
 from dataclasses import dataclass
-
-import tree_sitter_java as tsjava
-from tree_sitter import Language, Parser
+from typing import Optional
 
 from .models import FileChange
+from .languages.base import CodeSlice
+from .languages.registry import LanguageRegistry
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
 class ContextSlice:
-    """A slice of code context around a change."""
+    """Backward-compatible alias for CodeSlice.
+
+    Preserves the old field names (method_name, method_code) used by
+    llm_analyzer.py and test_llm_analyzer.py.  New code should use
+    CodeSlice from languages.base instead.
+    """
     file: str
     method_name: str
     method_code: str
     start_line: int
     end_line: int
     token_count: int
+    language: str = "java"
 
 
 class JavaContextSlicer:
-    """Extract Java method context using tree-sitter AST parsing."""
+    """Deprecated: use ContextSlicer with LanguageRegistry instead.
 
-    MAX_TOKENS = 4000  # Token budget per file
+    This wrapper keeps cli.py and test_integration.py working until they
+    are migrated to the new ContextSlicer API.
+    """
 
     def __init__(self):
-        """Initialize the Java context slicer."""
-        self.parser = Parser(Language(tsjava.language()))
-
-    def extract_changed_lines(self, patch: str) -> list[int]:
-        """Extract changed line numbers from a diff patch.
-
-        Args:
-            patch: Unified diff patch string.
-
-        Returns:
-            List of changed line numbers (0-indexed).
-        """
-        lines = []
-        current_line = 0
-
-        for line in patch.split("\n"):
-            if line.startswith("@@"):
-                # Parse hunk header: @@ -old_start,old_count +new_start,new_count @@
-                import re
-                match = re.search(r"\+(\d+)", line)
-                if match:
-                    current_line = int(match.group(1)) - 1  # Convert to 0-indexed
-            elif line.startswith("+"):
-                lines.append(current_line)
-                current_line += 1
-            elif line.startswith("-"):
-                # Deleted lines don't increment current_line
-                pass
-            else:
-                current_line += 1
-
-        return lines
-
-    def find_method_at_line(self, tree, line: int) -> tuple[int, int, str]:
-        """Find the method containing the given line.
-
-        Args:
-            tree: tree-sitter syntax tree.
-            line: Line number (0-indexed).
-
-        Returns:
-            Tuple of (start_line, end_line, method_name) or (0, 0, "") if not found.
-        """
-        root = tree.root_node
-
-        def find_method(node):
-            """Recursively find method declaration containing the line."""
-            if node.type == "method_declaration":
-                start_row = node.start_point[0]
-                end_row = node.end_point[0]
-
-                if start_row <= line <= end_row:
-                    # Extract method name
-                    method_name = ""
-                    for child in node.children:
-                        if child.type == "identifier":
-                            method_name = child.text.decode("utf-8")
-                            break
-                    return start_row, end_row, method_name
-
-            # Check children
-            for child in node.children:
-                result = find_method(child)
-                if result[2]:  # If method found
-                    return result
-
-            return 0, 0, ""
-
-        return find_method(root)
+        from .languages.java import JavaAnalyzer
+        self._analyzer = JavaAnalyzer()
 
     def slice_file(self, change: FileChange, content: str) -> list[ContextSlice]:
+        """Slice a Java file using the JavaAnalyzer.
+
+        Args:
+            change: FileChange with patch info.
+            content: Full file content.
+
+        Returns:
+            List of ContextSlice (backward-compatible) objects.
+        """
+        if not content or not change.patch:
+            return []
+        code_slices = self._analyzer.slice_file(change.filename, content, change.patch)
+        return [
+            ContextSlice(
+                file=cs.file,
+                method_name=cs.function_name,
+                method_code=cs.function_code,
+                start_line=cs.start_line,
+                end_line=cs.end_line,
+                token_count=cs.token_count,
+                language=cs.language,
+            )
+            for cs in code_slices
+        ]
+
+
+class ContextSlicer:
+    """Extract code context using language-specific analyzers."""
+
+    def __init__(self, language_registry: Optional[LanguageRegistry] = None):
+        """Initialize the context slicer.
+
+        Args:
+            language_registry: LanguageRegistry instance for language detection.
+                If None, a default LanguageRegistry is created.
+        """
+        self.language_registry = language_registry or LanguageRegistry()
+
+    def slice_file(self, change: FileChange) -> list[CodeSlice]:
         """Extract context slices for a file based on its changes.
 
         Args:
             change: FileChange object with patch information.
-            content: Full file content.
 
         Returns:
-            List of ContextSlice objects.
+            List of CodeSlice objects.
         """
-        if not content or not change.patch:
+        if not change.content or not change.patch:
+            if not change.content:
+                logger.debug(f"No content for {change.filename}, skipping slice")
             return []
 
-        # Parse the file
-        tree = self.parser.parse(bytes(content, "utf-8"))
-
-        # Get changed lines
-        changed_lines = self.extract_changed_lines(change.patch)
-        if not changed_lines:
+        # Get analyzer for the file
+        analyzer = self.language_registry.get_analyzer_for_file(change.filename)
+        if not analyzer:
             return []
 
-        # Find methods containing changed lines
-        methods = {}  # (start, end) -> method_name
-        for line in changed_lines:
-            start, end, name = self.find_method_at_line(tree, line)
-            if name:
-                methods[(start, end)] = name
+        # Use analyzer to extract code slices
+        return analyzer.slice_file(change.filename, change.content, change.patch)
 
-        # Extract method code
-        lines = content.split("\n")
-        slices = []
-        total_tokens = 0
+    def slice_files(self, changes: list[FileChange]) -> list[CodeSlice]:
+        """Extract context slices for multiple files.
 
-        for (start, end), method_name in methods.items():
-            # Estimate token count (rough: 1 token ≈ 4 chars)
-            method_code = "\n".join(lines[start:end + 1])
-            token_count = len(method_code) // 4
+        Args:
+            changes: List of FileChange objects.
 
-            # Check token budget
-            if total_tokens + token_count > self.MAX_TOKENS:
-                break
-
-            slices.append(ContextSlice(
-                file=change.filename,
-                method_name=method_name,
-                method_code=method_code,
-                start_line=start + 1,  # Convert to 1-indexed
-                end_line=end + 1,
-                token_count=token_count,
-            ))
-            total_tokens += token_count
-
-        return slices
+        Returns:
+            List of CodeSlice objects from all files.
+        """
+        all_slices: list[CodeSlice] = []
+        for change in changes:
+            slices = self.slice_file(change)
+            all_slices.extend(slices)
+        return all_slices

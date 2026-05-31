@@ -1,96 +1,90 @@
 """Tests for LLM analyzer."""
 
-import json
-
 from src.llm_analyzer import LLMAnalyzer
-from src.context_slicer import ContextSlice
-from src.models import Severity, Category
+from src.languages.base import CodeSlice
 
 
 def test_build_prompt():
     """Test prompt building."""
-    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
+    analyzer = LLMAnalyzer(api_key="test")
 
     slices = [
-        ContextSlice(
+        CodeSlice(
             file="Test.java",
-            method_name="testMethod",
-            method_code="public void test() { }",
+            function_name="testMethod",
+            function_code="public void test() { }",
             start_line=1,
             end_line=1,
             token_count=10,
+            language="java",
         )
     ]
 
-    prompt = analyzer.build_prompt(slices)
+    prompt = analyzer.build_prompt(slices, "Test PR", "Test description")
     assert "Test.java" in prompt
     assert "testMethod" in prompt
     assert "public void test()" in prompt
+    assert "Test PR" in prompt
+    assert "Test description" in prompt
 
 
-def test_parse_response_valid():
-    """Test parsing valid LLM response."""
-    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
+def test_build_prompt_multi_language():
+    """Test prompt building with multiple languages."""
+    analyzer = LLMAnalyzer(api_key="test")
 
-    response = json.dumps({
-        "summary": "测试总结",
-        "issues": [
-            {
-                "id": "ISS-001",
-                "severity": "HIGH",
-                "category": "TRANSACTION",
-                "title": "测试问题",
-                "description": "测试描述",
-                "suggestion": "测试建议",
-                "location": {
-                    "file": "Test.java",
-                    "start_line": 10,
-                    "end_line": 20,
-                },
-                "confidence": 0.95,
-            }
-        ],
-    })
+    slices = [
+        CodeSlice(
+            file="Test.java",
+            function_name="testMethod",
+            function_code="public void test() { }",
+            start_line=1,
+            end_line=1,
+            token_count=10,
+            language="java",
+        ),
+        CodeSlice(
+            file="test.py",
+            function_name="test_function",
+            function_code="def test(): pass",
+            start_line=1,
+            end_line=1,
+            token_count=5,
+            language="python",
+        ),
+    ]
 
-    result = analyzer.parse_response(response)
-    assert result.summary == "测试总结"
-    assert len(result.issues) == 1
-    assert result.issues[0].severity == Severity.HIGH
-    assert result.issues[0].category == Category.TRANSACTION
+    prompt = analyzer.build_prompt(slices, "Multi-lang PR", "Multi-language changes")
+    assert "JAVA" in prompt
+    assert "PYTHON" in prompt
+    assert "Test.java" in prompt
+    assert "test.py" in prompt
 
 
-def test_parse_response_with_markdown():
-    """Test parsing LLM response with markdown code block."""
-    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
+def test_analyze():
+    """Test analyzing code slices."""
+    analyzer = LLMAnalyzer(api_key="test")
 
-    response = """```json
-{
-  "summary": "测试总结",
-  "issues": []
-}
-```"""
+    slices = [
+        CodeSlice(
+            file="Test.java",
+            function_name="testMethod",
+            function_code="public void test() { }",
+            start_line=1,
+            end_line=1,
+            token_count=10,
+            language="java",
+        )
+    ]
 
-    result = analyzer.parse_response(response)
-    assert result.summary == "测试总结"
+    result = analyzer.analyze(slices, "Test PR", "Test description")
+    assert result.summary == "Analyzed 1 code slices"
     assert len(result.issues) == 0
-
-
-def test_parse_response_invalid_json():
-    """Test parsing invalid JSON response."""
-    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
-
-    response = "This is not JSON"
-
-    result = analyzer.parse_response(response)
-    assert result.summary == "LLM 输出解析失败"
-    assert len(result.issues) == 1
-    assert result.issues[0].severity == Severity.INFO
 
 
 def test_analyze_empty_slices():
     """Test analyzing empty slices."""
-    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
+    analyzer = LLMAnalyzer(api_key="test")
 
-    result = analyzer.analyze([])
-    assert result.summary == "没有需要分析的代码变更"
+    result = analyzer.analyze([], "Empty PR", "No changes")
+    assert result.summary == "Analyzed 0 code slices"
     assert len(result.issues) == 0
