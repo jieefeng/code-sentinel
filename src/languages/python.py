@@ -103,6 +103,9 @@ class PythonAnalyzer(LanguageAnalyzer):
             if total_tokens + token_count > self.MAX_TOKENS:
                 break
 
+            # Extract diff hunks for this function
+            diff_hunks = self.extract_function_diff(patch, start, end)
+
             slices.append(CodeSlice(
                 file=filename,
                 function_name=function_name,
@@ -111,6 +114,7 @@ class PythonAnalyzer(LanguageAnalyzer):
                 end_line=end + 1,
                 token_count=token_count,
                 language=self.LANGUAGE_NAME,
+                diff_hunks=diff_hunks,
             ))
             total_tokens += token_count
 

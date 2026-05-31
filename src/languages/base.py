@@ -20,6 +20,11 @@ class CodeSlice:
     end_line: int
     token_count: int
     language: str
+    diff_hunks: list[str] = None  # diff 片段，显示哪些行被修改
+
+    def __post_init__(self):
+        if self.diff_hunks is None:
+            self.diff_hunks = []
 
 
 class LanguageAnalyzer(ABC):
@@ -59,6 +64,60 @@ class LanguageAnalyzer(ABC):
                 current_line += 1
 
         return lines
+
+    def extract_function_diff(self, patch: str, func_start: int, func_end: int) -> list[str]:
+        """提取指定函数范围内的 diff 片段。
+
+        Args:
+            patch: 完整的 diff patch
+            func_start: 函数起始行 (0-indexed)
+            func_end: 函数结束行 (0-indexed)
+
+        Returns:
+            该函数范围内的 diff 行列表（包含 hunk header）
+        """
+        if not patch:
+            return []
+
+        result = []
+        current_line = 0
+        in_hunk = False
+        hunk_header = ""
+        hunk_lines = []
+        hunk_start_line = 0
+
+        for line in patch.split("\n"):
+            if line.startswith("@@"):
+                # 保存之前的 hunk（如果在函数范围内）
+                if in_hunk and hunk_lines:
+                    # 检查 hunk 是否与函数范围重叠
+                    hunk_end = hunk_start_line + len([l for l in hunk_lines if not l.startswith("-")]) - 1
+                    if hunk_start_line <= func_end + 1 and hunk_end >= func_start + 1:
+                        result.append(hunk_header)
+                        result.extend(hunk_lines)
+
+                # 解析新 hunk header
+                match = re.search(r"\+(\d+)", line)
+                if match:
+                    hunk_start_line = int(match.group(1))
+                    current_line = hunk_start_line - 1  # Convert to 0-indexed
+                    hunk_header = line
+                    hunk_lines = []
+                    in_hunk = True
+            elif in_hunk:
+                hunk_lines.append(line)
+                if line.startswith("+") or line.startswith(" "):
+                    current_line += 1
+                # "-" 行不增加 current_line
+
+        # 处理最后一个 hunk
+        if in_hunk and hunk_lines:
+            hunk_end = hunk_start_line + len([l for l in hunk_lines if not l.startswith("-")]) - 1
+            if hunk_start_line <= func_end + 1 and hunk_end >= func_start + 1:
+                result.append(hunk_header)
+                result.extend(hunk_lines)
+
+        return result
 
     @abstractmethod
     def find_function_at_line(self, tree: Tree, line: int) -> tuple[int, int, str]:
