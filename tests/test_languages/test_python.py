@@ -148,7 +148,7 @@ def test_slice_file_empty_patch(analyzer):
 
 
 def test_slice_file_no_changes_in_functions(analyzer):
-    """Test slicing when changes are not in functions."""
+    """Test slicing when changes are not in functions (module-level fallback)."""
     code = """
 # This is a comment
 
@@ -160,7 +160,48 @@ def function1():
 +# Another comment"""
 
     slices = analyzer.slice_file("main.py", code, patch)
-    assert len(slices) == 0
+    assert len(slices) == 1
+    assert slices[0].function_name == "<module>"
+    assert slices[0].language == "python"
+
+
+def test_slice_file_module_level_imports(analyzer):
+    """Test module-level import changes produce slices."""
+    code = """
+import os
+import sys
+
+def hello():
+    print("hello")
+"""
+    patch = """@@ -1,2 +1,3 @@
+ import os
+ import sys
++import json"""
+
+    slices = analyzer.slice_file("main.py", code, patch)
+    assert len(slices) >= 1
+    assert any(s.function_name == "<module>" for s in slices)
+
+
+def test_slice_file_module_level_decorator(analyzer):
+    """Test module-level decorator changes produce slices."""
+    code = """
+import click
+
+@click.command()
+@click.option("--name", default="world")
+def hello(name):
+    click.echo(f"hello {name}")
+"""
+    patch = """@@ -3,2 +3,3 @@
+ @click.command()
++@click.option("--verbose", is_flag=True)
+ @click.option("--name", default="world")"""
+
+    slices = analyzer.slice_file("main.py", code, patch)
+    assert len(slices) >= 1
+    assert any(s.function_name == "<module>" for s in slices)
 
 
 def test_slice_file_token_budget(analyzer):

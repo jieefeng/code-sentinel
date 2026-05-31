@@ -168,7 +168,9 @@ function function1() {
 +// Another comment"""
 
     slices = ts_analyzer.slice_file("main.ts", code, patch)
-    assert len(slices) == 0
+    assert len(slices) == 1
+    assert slices[0].function_name == "<module>"
+    assert slices[0].language == "typescript"
 
 
 # --- JavaScript Analyzer Tests ---

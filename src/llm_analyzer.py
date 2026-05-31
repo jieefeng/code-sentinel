@@ -53,7 +53,7 @@ class LLMAnalyzer:
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json"
             },
-            timeout=30.0
+            timeout=120.0
         )
         response.raise_for_status()
         data = response.json()

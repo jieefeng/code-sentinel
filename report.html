@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Code Sentinel - PR Review Report</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/components/prism-java.min.js"></script>
+    <style>
+        .severity-high { background-color: #fee2e2; color: #991b1b; }
+        .severity-medium { background-color: #fef3c7; color: #92400e; }
+        .severity-low { background-color: #dbeafe; color: #1e40af; }
+        .severity-info { background-color: #f3f4f6; color: #374151; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="max-w-4xl mx-auto py-8 px-4">
+        <h1 class="text-3xl font-bold text-gray-900 mb-8">Code Sentinel - PR Review Report</h1>
+
+        <div class="bg-white rounded-lg shadow-md p-6 mb-8">
+            <h2 class="text-xl font-semibold text-gray-800 mb-4">变更总结</h2>
+            <p class="text-gray-700">本次修复正确解决了优惠券分摊金额因多次四舍五入导致的精度丢失问题，核心逻辑（前n-1项按比例计算、最后一项补余）合理且符合金融计算最佳实践。但存在两处关键缺陷：一是 calcPerCouponAmount 中未校验 totalAmount 是否为零，存在除零风险；二是 calcCartPromotion 中满减分摊（promotionType == 4）仍沿用旧的 multiply-then-divide 模式且保留 2 位小数 HALF_EVEN 四舍五入，与新修复原则不一致，存在同样精度偏差风险，且未做余量补偿。此外，calcPerCouponAmount 缺少对 BigDecimal 运算结果的非负性校验，可能导致负分摊额。</p>
+        </div>
+
+        <div class="bg-white rounded-lg shadow-md p-6 mb-8">
+            <h2 class="text-xl font-semibold text-gray-800 mb-4">问题统计</h2>
+            <div class="grid grid-cols-4 gap-4">
+                <div class="text-center p-4 rounded-lg severity-high">
+                    <div class="text-2xl font-bold">2</div>
+                    <div class="text-sm">高风险</div>
+                </div>
+                <div class="text-center p-4 rounded-lg severity-medium">
+                    <div class="text-2xl font-bold">2</div>
+                    <div class="text-sm">中风险</div>
+                </div>
+                <div class="text-center p-4 rounded-lg severity-low">
+                    <div class="text-2xl font-bold">0</div>
+                    <div class="text-sm">低风险</div>
+                </div>
+                <div class="text-center p-4 rounded-lg severity-info">
+                    <div class="text-2xl font-bold">0</div>
+                    <div class="text-sm">信息</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="space-y-6">
+            
+            <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-001">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 方法中未校验 totalAmount 是否为零，导致潜在 ArithmeticException</h3>
+                    <div class="flex space-x-2">
+                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-high">
+                            HIGH
+                        </span>
+                        <span class="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                            BUG
+                        </span>
+                    </div>
+                </div>
+
+                <p class="text-gray-700 mb-4">在 calcPerCouponAmount 方法中，直接对 totalAmount 调用 divide()，若 orderItemList 为空或所有商品价格为零，则 totalAmount 为 BigDecimal.ZERO，将抛出 ArithmeticException: Division by zero。该异常未被捕获或防御，会导致订单创建流程中断。</p>
+
+                <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                    <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
+                    <p class="text-gray-700">在执行 divide 前添加 totalAmount.compareTo(BigDecimal.ZERO) == 0 的校验，若为零则跳过分摊逻辑或抛出明确业务异常（如 IllegalArgumentException），并记录 warn 日志。</p>
+                </div>
+
+                <div class="flex items-center justify-between text-sm text-gray-500">
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:674-693</span>
+                    <span>置信度: 95%</span>
+                </div>
+            </div>
+            
+            <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-002">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">calcCartPromotion 中满减分摊（promotionType == 4）仍使用独立四舍五入，未采用余量补偿机制，存在累计精度丢失</h3>
+                    <div class="flex space-x-2">
+                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-high">
+                            HIGH
+                        </span>
+                        <span class="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                            BUG
+                        </span>
+                    </div>
+                </div>
+
+                <p class="text-gray-700 mb-4">在 calcCartPromotion 方法中，当 promotionType == 4（满减）时，对每个商品单独计算 reduceAmount = originalPrice.multiply(fullReduction.getReducePrice()).divide(totalAmount, 2, RoundingMode.HALF_EVEN)，该方式与已修复的优惠券分摊问题本质相同：多个商品独立四舍五入到2位小数后，其 reduceAmount 总和可能不等于 fullReduction.getReducePrice()，造成满减优惠未完全释放或超额释放。</p>
+
+                <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                    <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
+                    <p class="text-gray-700">重构满减分摊逻辑，采用与 calcPerCouponAmount 一致的余量补偿策略：先计算前 n-1 个商品的精确比例值（保留足够精度，如 scale=6），累加并 subtract 得到 remainingReduce；最后一个商品 assign 剩余值；最后统一 setScale(2, RoundingMode.HALF_UP)。同时确保 totalAmount 非零校验。</p>
+                </div>
+
+                <div class="flex items-center justify-between text-sm text-gray-500">
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPromotionServiceImpl.java:28-110</span>
+                    <span>置信度: 92%</span>
+                </div>
+            </div>
+            
+            <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-003">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 中未校验分摊金额非负性，可能导致 couponAmount 为负数</h3>
+                    <div class="flex space-x-2">
+                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-medium">
+                            MEDIUM
+                        </span>
+                        <span class="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                            BUG
+                        </span>
+                    </div>
+                </div>
+
+                <p class="text-gray-700 mb-4">由于 BigDecimal.divide 和 multiply 在极端比例下（如某商品价格远小于 totalAmount，且 couponAmountTotal 极小）可能因舍入误差产生微小负值（例如 -0.001），而后续 setScale(2, RoundingMode.HALF_UP) 会保留负号，导致 orderItem.setCouponAmount() 被设为负优惠额，违反业务语义（优惠额必须 ≥ 0）。</p>
+
+                <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                    <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
+                    <p class="text-gray-700">在设置 couponAmount 前增加校验：if (couponAmount.compareTo(BigDecimal.ZERO) < 0) { couponAmount = BigDecimal.ZERO; }。建议在余量分配后、setScale 前统一处理。</p>
+                </div>
+
+                <div class="flex items-center justify-between text-sm text-gray-500">
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:674-693</span>
+                    <span>置信度: 85%</span>
+                </div>
+            </div>
+            
+            <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-004">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 中重复调用 orderItem.getProductPrice() 和 totalAmount 计算，存在冗余对象访问</h3>
+                    <div class="flex space-x-2">
+                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-medium">
+                            MEDIUM
+                        </span>
+                        <span class="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                            PERFORMANCE
+                        </span>
+                    </div>
+                </div>
+
+                <p class="text-gray-700 mb-4">循环内每次迭代都调用 orderItem.getProductPrice()（可能触发 getter 或属性访问）和引用 totalAmount 变量，虽无严重性能瓶颈，但在高并发订单场景下，可避免重复方法调用以提升可读性与微性能。</p>
+
+                <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                    <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
+                    <p class="text-gray-700">提取 orderItem.getProductPrice() 到局部变量（如 BigDecimal itemPrice = orderItem.getProductPrice();），并在循环外确保 totalAmount 已计算完成（当前已满足）。此举增强代码清晰度并消除潜在 getter 开销。</p>
+                </div>
+
+                <div class="flex items-center justify-between text-sm text-gray-500">
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:674-693</span>
+                    <span>置信度: 75%</span>
+                </div>
+            </div>
+            
+        </div>
+
+        <div class="mt-8 text-center text-gray-500 text-sm">
+            Generated by Code Sentinel
+        </div>
+    </div>
+</body>
+</html>

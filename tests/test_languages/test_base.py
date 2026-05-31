@@ -46,3 +46,46 @@ def test_language_analyzer_is_abstract():
     """Test that LanguageAnalyzer cannot be instantiated directly."""
     with pytest.raises(TypeError):
         LanguageAnalyzer()
+
+
+def test_module_level_slices():
+    """Test _module_level_slices extracts module-level context."""
+
+    class TestAnalyzer(LanguageAnalyzer):
+        LANGUAGE_NAME = "test"
+        FILE_EXTENSIONS = [".test"]
+
+        def find_function_at_line(self, tree, line):
+            return (0, 0, "")
+
+        def slice_file(self, filename, content, patch):
+            return []
+
+    analyzer = TestAnalyzer()
+    lines = ["import os", "import sys", "", "def foo():", "    pass"]
+
+    # Single contiguous range
+    slices = analyzer._module_level_slices([0, 1], "test.py", lines)
+    assert len(slices) == 1
+    assert slices[0].function_name == "<module>"
+    assert slices[0].file == "test.py"
+    assert slices[0].language == "test"
+    assert slices[0].start_line >= 1  # 1-indexed
+    assert slices[0].end_line >= slices[0].start_line
+
+
+def test_module_level_slices_empty():
+    """Test _module_level_slices with no changed lines."""
+
+    class TestAnalyzer(LanguageAnalyzer):
+        LANGUAGE_NAME = "test"
+        FILE_EXTENSIONS = [".test"]
+
+        def find_function_at_line(self, tree, line):
+            return (0, 0, "")
+
+        def slice_file(self, filename, content, patch):
+            return []
+
+    analyzer = TestAnalyzer()
+    assert analyzer._module_level_slices([], "test.py", ["line1"]) == []

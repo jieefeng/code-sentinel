@@ -84,10 +84,13 @@ class PythonAnalyzer(LanguageAnalyzer):
 
         # Find functions containing changed lines
         functions = {}  # (start, end) -> function_name
+        covered_lines: set[int] = set()
         for line in changed_lines:
             start, end, name = self.find_function_at_line(tree, line)
             if name:
                 functions[(start, end)] = name
+                for l in range(start, end + 1):
+                    covered_lines.add(l)
 
         # Extract function code
         lines = content.split("\n")
@@ -113,5 +116,10 @@ class PythonAnalyzer(LanguageAnalyzer):
                 language=self.LANGUAGE_NAME,
             ))
             total_tokens += token_count
+
+        # Fallback: extract module-level slices for uncovered lines
+        uncovered = [l for l in changed_lines if l not in covered_lines]
+        if uncovered:
+            slices.extend(self._module_level_slices(uncovered, filename, lines))
 
         return slices

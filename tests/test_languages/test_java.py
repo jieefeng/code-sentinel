@@ -153,7 +153,9 @@ public class Main {
 +    // Another comment"""
 
     slices = analyzer.slice_file("Main.java", code, patch)
-    assert len(slices) == 0
+    assert len(slices) == 1
+    assert slices[0].function_name == "<module>"
+    assert slices[0].language == "java"
 
 
 def test_slice_file_token_budget(analyzer):

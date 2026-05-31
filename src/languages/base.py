@@ -87,6 +87,71 @@ class LanguageAnalyzer(ABC):
         """
         pass
 
+    def _module_level_slices(
+        self,
+        changed_lines: list[int],
+        filename: str,
+        lines: list[str],
+    ) -> list[CodeSlice]:
+        """Extract module-level context slices for lines not inside any function.
+
+        Groups contiguous changed lines into ranges and creates a CodeSlice
+        for each range.  Used as a fallback when find_function_at_line returns
+        nothing (e.g. import statements, decorators, module-level constants).
+
+        Args:
+            changed_lines: 0-indexed line numbers that were modified.
+            filename: File path (used in CodeSlice.file).
+            lines: Full file content split by newline.
+
+        Returns:
+            List of CodeSlice objects for module-level changes.
+        """
+        if not changed_lines:
+            return []
+
+        # Group contiguous lines into ranges
+        sorted_lines = sorted(changed_lines)
+        ranges: list[tuple[int, int]] = []
+        range_start = sorted_lines[0]
+        range_end = sorted_lines[0]
+
+        for line in sorted_lines[1:]:
+            if line <= range_end + 2:  # Allow 1-line gap
+                range_end = line
+            else:
+                ranges.append((range_start, range_end))
+                range_start = line
+                range_end = line
+        ranges.append((range_start, range_end))
+
+        slices: list[CodeSlice] = []
+        total_tokens = 0
+
+        for start, end in ranges:
+            # Expand range to include some surrounding context
+            ctx_start = max(0, start - 2)
+            ctx_end = min(len(lines) - 1, end + 2)
+
+            module_code = "\n".join(lines[ctx_start:ctx_end + 1])
+            token_count = len(module_code) // 4
+
+            if total_tokens + token_count > self.MAX_TOKENS:
+                break
+
+            slices.append(CodeSlice(
+                file=filename,
+                function_name="<module>",
+                function_code=module_code,
+                start_line=ctx_start + 1,  # Convert to 1-indexed
+                end_line=ctx_end + 1,
+                token_count=token_count,
+                language=self.LANGUAGE_NAME,
+            ))
+            total_tokens += token_count
+
+        return slices
+
     @classmethod
     def supports_file(cls, filename: str) -> bool:
         """检查是否支持该文件。
