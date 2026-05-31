@@ -6,6 +6,10 @@ import webbrowser
 from pathlib import Path
 
 import click
+from dotenv import load_dotenv
+
+# Load .env file from project root
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 from .github_client import GitHubClient
 from .context_slicer import JavaContextSlicer
@@ -24,7 +28,7 @@ def cli():
 @click.option("--token", envvar="GITHUB_TOKEN", help="GitHub personal access token")
 @click.option("--api-key", envvar="LLM_API_KEY", help="LLM API key")
 @click.option("--api-url", envvar="LLM_API_URL", help="LLM API endpoint URL")
-@click.option("--model", default="Qwen2.5-Coder-32B-Instruct", help="LLM model name")
+@click.option("--model", envvar="LLM_MODEL", default="qwen3.6-35b-a3b", help="LLM model name")
 @click.option("--output", default="report.html", help="Output HTML file path")
 @click.option("--open-browser/--no-open-browser", default=True, help="Open report in browser")
 def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, output: str, open_browser: bool):
