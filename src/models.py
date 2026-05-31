@@ -35,6 +35,9 @@ class Issue:
     suggestion: str
     location: CodeLocation
     confidence: float
+    code_snippet: str = ""      # LLM 返回的触发 issue 的代码片段
+    function_name: str = ""     # 所属函数/方法名
+    diff_hunk: str = ""         # 整个函数的 diff hunk
 
 
 @dataclass
