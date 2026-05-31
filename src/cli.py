@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent.parent / ".env")
 
 from .github_client import GitHubClient
-from .context_slicer import JavaContextSlicer
+from .context_slicer import ContextSlicer
 from .llm_analyzer import LLMAnalyzer
 from .report_generator import ReportGenerator
 
@@ -67,7 +67,7 @@ def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, outp
             return
 
         # Get file contents and slice context
-        context_slicer = JavaContextSlicer()
+        context_slicer = ContextSlicer()
         all_slices = []
 
         head_sha = github_client.get_pr_head_sha(owner, repo, pr_number)
@@ -84,7 +84,7 @@ def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, outp
                 continue
 
             # Slice context
-            slices = context_slicer.slice_file(change, content)
+            slices = context_slicer.slice_file(change)
             all_slices.extend(slices)
             click.echo(f"  Extracted {len(slices)} context slices")
 
@@ -93,7 +93,7 @@ def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, outp
         # Analyze with LLM
         click.echo("Analyzing code with LLM...")
         llm_analyzer = LLMAnalyzer(api_key=api_key, api_url=api_url, model=model)
-        result = llm_analyzer.analyze(all_slices)
+        result = llm_analyzer.analyze(all_slices, pr_info.title, pr_info.description)
 
         click.echo(f"Found {len(result.issues)} issues")
 

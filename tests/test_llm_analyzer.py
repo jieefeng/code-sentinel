@@ -3,8 +3,8 @@
 import json
 
 from src.llm_analyzer import LLMAnalyzer
-from src.context_slicer import ContextSlice
-from src.models import Severity, Category
+from src.languages.base import CodeSlice
+from src.models import Severity
 
 
 def test_build_prompt():
@@ -12,17 +12,18 @@ def test_build_prompt():
     analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
 
     slices = [
-        ContextSlice(
+        CodeSlice(
             file="Test.java",
-            method_name="testMethod",
-            method_code="public void test() { }",
+            function_name="testMethod",
+            function_code="public void test() { }",
             start_line=1,
             end_line=1,
             token_count=10,
+            language="java",
         )
     ]
 
-    prompt = analyzer.build_prompt(slices)
+    prompt = analyzer.build_prompt(slices, "Test PR", "Test description")
     assert "Test.java" in prompt
     assert "testMethod" in prompt
     assert "public void test()" in prompt
@@ -56,7 +57,7 @@ def test_parse_response_valid():
     assert result.summary == "测试总结"
     assert len(result.issues) == 1
     assert result.issues[0].severity == Severity.HIGH
-    assert result.issues[0].category == Category.TRANSACTION
+    assert result.issues[0].category == "TRANSACTION"
 
 
 def test_parse_response_with_markdown():
@@ -87,10 +88,32 @@ def test_parse_response_invalid_json():
     assert result.issues[0].severity == Severity.INFO
 
 
+def test_parse_response_single_quotes():
+    """Test parsing LLM response with single quotes."""
+    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
+
+    response = "{'summary': '测试总结', 'issues': []}"
+
+    result = analyzer.parse_response(response)
+    assert result.summary == "测试总结"
+    assert len(result.issues) == 0
+
+
+def test_parse_response_json_with_surrounding_text():
+    """Test parsing JSON embedded in surrounding text."""
+    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
+
+    response = 'Here is the result:\n{"summary": "测试总结", "issues": []}\nDone.'
+
+    result = analyzer.parse_response(response)
+    assert result.summary == "测试总结"
+    assert len(result.issues) == 0
+
+
 def test_analyze_empty_slices():
     """Test analyzing empty slices."""
     analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
 
-    result = analyzer.analyze([])
+    result = analyzer.analyze([], "Test PR", "Test description")
     assert result.summary == "没有需要分析的代码变更"
     assert len(result.issues) == 0
