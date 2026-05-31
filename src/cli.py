@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from .context_slicer import ContextSlicer
 from .github_client import GitHubClient
 from .llm_analyzer import LLMAnalyzer
+from .models import ConfidenceThreshold
 from .report_generator import ReportGenerator
 
 # Load .env file from project root
@@ -102,7 +103,16 @@ def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, outp
         # Analyze with LLM
         click.echo("Analyzing code with LLM...")
         llm_analyzer = LLMAnalyzer(api_key=api_key, api_url=api_url, model=model)
-        result = llm_analyzer.analyze(all_slices, pr_info.title, pr_info.description)
+
+        # Create confidence threshold
+        confidence_threshold = ConfidenceThreshold(
+            high=confidence_high,
+            medium=confidence_medium,
+            low=confidence_low,
+            info=confidence_info
+        )
+
+        result = llm_analyzer.analyze(all_slices, pr_info.title, pr_info.description, confidence_threshold)
 
         click.echo(f"Found {len(result.issues)} issues")
 

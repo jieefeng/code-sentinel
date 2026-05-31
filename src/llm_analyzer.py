@@ -7,7 +7,7 @@ from typing import Optional
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from .models import ReviewResult, Issue, CodeLocation
+from .models import ReviewResult, Issue, CodeLocation, ConfidenceThreshold
 from .languages.base import CodeSlice
 
 
@@ -198,13 +198,31 @@ class LLMAnalyzer:
 ```"""
         return prompt
 
-    def analyze(self, slices: list[CodeSlice], pr_title: str, pr_description: str) -> ReviewResult:
+    def filter_issues(self, issues: list[Issue], confidence_threshold: ConfidenceThreshold) -> list[Issue]:
+        """Filter issues by confidence threshold.
+
+        Args:
+            issues: List of issues.
+            confidence_threshold: Confidence threshold configuration.
+
+        Returns:
+            Filtered list of issues.
+        """
+        filtered_issues = []
+        for issue in issues:
+            threshold = getattr(confidence_threshold, issue.severity.lower(), 0.2)
+            if issue.confidence >= threshold:
+                filtered_issues.append(issue)
+        return filtered_issues
+
+    def analyze(self, slices: list[CodeSlice], pr_title: str, pr_description: str, confidence_threshold: Optional[ConfidenceThreshold] = None) -> ReviewResult:
         """Analyze code slices using LLM.
 
         Args:
             slices: List of CodeSlice objects to analyze.
             pr_title: PR title.
             pr_description: PR description.
+            confidence_threshold: Confidence threshold configuration. If None, no filtering is applied.
 
         Returns:
             ReviewResult object with analysis results.
@@ -217,5 +235,10 @@ class LLMAnalyzer:
 
         # Parse response
         result = self.parse_response(response)
+
+        # Filter issues by confidence threshold
+        if confidence_threshold is not None:
+            filtered_issues = self.filter_issues(result.issues, confidence_threshold)
+            result = ReviewResult(summary=result.summary, issues=filtered_issues)
 
         return result
