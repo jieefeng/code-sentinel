@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from src.llm_analyzer import LLMAnalyzer
 from src.languages.base import CodeSlice
-from src.models import ConfidenceThreshold
+from src.models import Severity, ConfidenceThreshold
 
 
 def test_build_prompt():
@@ -289,6 +289,37 @@ def test_analyze_with_confidence_threshold(mock_post):
     result = analyzer.analyze(slices, "Test PR", "Test description", confidence_threshold)
     assert len(result.issues) == 1
     assert result.issues[0].confidence == 0.9
+
+
+def test_parse_response_single_quotes():
+    """Test parsing LLM response with single quotes."""
+    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
+
+    response = "{'summary': '测试总结', 'issues': []}"
+
+    result = analyzer.parse_response(response)
+    assert result.summary == "测试总结"
+    assert len(result.issues) == 0
+
+
+def test_parse_response_json_with_surrounding_text():
+    """Test parsing JSON embedded in surrounding text."""
+    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
+
+    response = 'Here is the result:\n{"summary": "测试总结", "issues": []}\nDone.'
+
+    result = analyzer.parse_response(response)
+    assert result.summary == "测试总结"
+    assert len(result.issues) == 0
+
+
+def test_analyze_empty_slices():
+    """Test analyzing empty slices."""
+    analyzer = LLMAnalyzer(api_key="test", api_url="http://test")
+
+    result = analyzer.analyze([], "Test PR", "Test description")
+    assert result.summary == "没有需要分析的代码变更"
+    assert len(result.issues) == 0
 
 
 def test_parse_response_with_traceability():

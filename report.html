@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Code Sentinel - PR Review Report</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/components/prism-java.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prismjs/1.29.0/components/prism-diff.min.js"></script>
+    <style>
+        .severity-high { background-color: #fee2e2; color: #991b1b; }
+        .severity-medium { background-color: #fef3c7; color: #92400e; }
+        .severity-low { background-color: #dbeafe; color: #1e40af; }
+        .severity-info { background-color: #f3f4f6; color: #374151; }
+        /* GitHub-style diff */
+        .diff-line { display: block; padding: 0 12px; font-family: 'Fira Code', 'Consolas', monospace; font-size: 12px; line-height: 20px; white-space: pre; }
+        .diff-add { background-color: #dafbe1; color: #1a7f37; }
+        .diff-del { background-color: #ffebe9; color: #cf222e; }
+        .diff-hunk { background-color: #ddf4ff; color: #0969da; font-weight: 600; }
+        .diff-ctx { background-color: #ffffff; color: #1f2328; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="max-w-4xl mx-auto py-8 px-4">
+        <h1 class="text-3xl font-bold text-gray-900 mb-8">Code Sentinel - PR Review Report</h1>
+
+        <div class="bg-white rounded-lg shadow-md p-6 mb-8">
+            <h2 class="text-xl font-semibold text-gray-800 mb-4">变更总结</h2>
+            <p class="text-gray-700">本次 PR 主要修复了优惠券分摊计算的精度丢失问题，核心逻辑从逐项四舍五入改为‘前 n-1 项按比例计算 + 最后一项兜底剩余’，确保总额严格等于优惠券面额，同时将最终结果统一保留 2 位小数（HALF_UP）。该修复正确且必要。但存在两处关键缺陷：(1) `calcPerCouponAmount` 中未对 `totalAmount` 做零值校验，可能导致除零异常；(2) `calcCartPromotion` 中满减金额计算虽优化了乘除顺序，但未同步应用兜底修正逻辑，仍存在累计舍入误差（如多个商品分摊时 sum(reduceAmount) ≠ fullReduction.getReducePrice()）。此外，`setScale(2, HALF_UP)` 在循环内执行，但 `couponAmount` 可能为负数或 NaN（未校验输入），且未处理 `divide` 的 `ArithmeticException`（如 totalAmount=0）。整体修复方向正确，但健壮性和一致性不足。</p>
+        </div>
+
+        <div class="bg-white rounded-lg shadow-md p-6 mb-8">
+            <h2 class="text-xl font-semibold text-gray-800 mb-4">问题统计</h2>
+            <div class="grid grid-cols-4 gap-4">
+                <div class="text-center p-4 rounded-lg severity-high">
+                    <div class="text-2xl font-bold">1</div>
+                    <div class="text-sm">高风险</div>
+                </div>
+                <div class="text-center p-4 rounded-lg severity-medium">
+                    <div class="text-2xl font-bold">2</div>
+                    <div class="text-sm">中风险</div>
+                </div>
+                <div class="text-center p-4 rounded-lg severity-low">
+                    <div class="text-2xl font-bold">1</div>
+                    <div class="text-sm">低风险</div>
+                </div>
+                <div class="text-center p-4 rounded-lg severity-info">
+                    <div class="text-2xl font-bold">0</div>
+                    <div class="text-sm">信息</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="space-y-6">
+            
+            <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-001">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 中缺少 totalAmount 零值校验，导致 ArithmeticException</h3>
+                    <div class="flex space-x-2">
+                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-high">
+                            HIGH
+                        </span>
+                        <span class="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                            BUG
+                        </span>
+                    </div>
+                </div>
+
+                <p class="text-gray-700 mb-4">当 orderItemList 非空但 totalAmount == 0（例如所有商品价格为 BigDecimal.ZERO）时，`orderItem.getProductPrice().divide(totalAmount, ...)` 将抛出 ArithmeticException: Division by zero。该异常未被捕获或防御，会导致下单流程中断。PR 未添加任何零值检查，违反金融计算基本安全原则。</p>
+
+                
+                <div class="traceability-section mb-4 border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="bg-gray-50 px-4 py-2 border-b border-gray-200 flex items-center gap-2">
+                        <span class="text-gray-500 text-xs font-medium">📍 上下文</span>
+                        
+                        <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium">OmsPortalOrderServiceImpl.calcPerCouponAmount</code>
+                        
+                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:674-689</span>
+                    </div>
+                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
+                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>674  private void calcPerCouponAmount(List<OmsOrderItem> orderItemList, SmsCoupon coupon) {
+675      BigDecimal totalAmount = calcTotalAmount(orderItemList);
+676      BigDecimal couponAmountTotal = coupon.getAmount();
+677      BigDecimal remainingAmount = couponAmountTotal;
+678      int size = orderItemList.size();
+679      for (int i = 0; i < size; i++) {
+680          OmsOrderItem orderItem = orderItemList.get(i);
+681          BigDecimal couponAmount;
+682          if (i < size - 1) {
+683              //(商品价格/可用商品总价)*优惠券面额
+684              couponAmount = orderItem.getProductPrice().divide(totalAmount, 3, RoundingMode.HALF_EVEN).multiply(couponAmountTotal);
+685              remainingAmount = remainingAmount.subtract(couponAmount);
+686          } else {
+687              // last item gets the remainder to ensure total equals coupon amount
+688              couponAmount = remainingAmount;
+689          }</code></pre>
+                    </div>
+                    
+                    <details class="border-t border-gray-200">
+                        <summary class="bg-gray-50 px-4 py-2 cursor-pointer text-xs text-gray-500 font-medium select-none">
+                            🔀 Diff 变更
+                            
+                            <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium ml-2">OmsPortalOrderServiceImpl.calcPerCouponAmount</code>
+                            
+                            <span class="text-gray-400 ml-2">(点击展开)</span>
+                        </summary>
+                        <div class="border border-gray-200 rounded overflow-x-auto">
+                            
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-hunk">@@ -673,9 +673,21 @@ private void handleCouponAmount(List<OmsOrderItem> orderItemList, SmsCouponHisto</span>
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">673</span>      */</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">674</span>     private void calcPerCouponAmount(List<OmsOrderItem> orderItemList, SmsCoupon coupon) {</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">675</span>         BigDecimal totalAmount = calcTotalAmount(orderItemList);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">676</span>+        BigDecimal couponAmountTotal = coupon.getAmount();</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">677</span>+        BigDecimal remainingAmount = couponAmountTotal;</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">678</span>+        int size = orderItemList.size();</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">679</span>+        for (int i = 0; i < size; i++) {</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">680</span>+            OmsOrderItem orderItem = orderItemList.get(i);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">681</span>+            BigDecimal couponAmount;</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">682</span>+            if (i < size - 1) {</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">683</span>+                //(商品价格/可用商品总价)*优惠券面额</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">684</span>+                couponAmount = orderItem.getProductPrice().divide(totalAmount, 3, RoundingMode.HALF_EVEN).multiply(couponAmountTotal);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">685</span>+                remainingAmount = remainingAmount.subtract(couponAmount);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">686</span>+            } else {</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">687</span>+                // last item gets the remainder to ensure total equals coupon amount</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">688</span>+                couponAmount = remainingAmount;</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">689</span>+            }</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">690</span>+            couponAmount = couponAmount.setScale(2, RoundingMode.HALF_UP);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">676</span>             orderItem.setCouponAmount(couponAmount);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">677</span>         }</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">678</span>     }</span>
+                            
+                            
+                            
+                            
+                        </div>
+                    </details>
+                    
+                </div>
+                
+
+                <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                    <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
+                    <p class="text-gray-700">在计算前显式检查 totalAmount.compareTo(BigDecimal.ZERO) == 0，若为零则根据业务规则处理（如抛出明确业务异常、设所有 couponAmount=0 或按数量均分）。推荐抛出 IllegalArgumentException 并附带上下文信息。</p>
+                </div>
+
+                <div class="flex items-center justify-between text-sm text-gray-500">
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:674-689</span>
+                    <span>置信度: 98%</span>
+                </div>
+            </div>
+            
+            <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-002">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">calcCartPromotion 中满减分摊未采用兜底修正，仍存在舍入误差累积</h3>
+                    <div class="flex space-x-2">
+                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-medium">
+                            MEDIUM
+                        </span>
+                        <span class="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                            BUG
+                        </span>
+                    </div>
+                </div>
+
+                <p class="text-gray-700 mb-4">PR 在 calcPerCouponAmount 中修复了优惠券分摊的精度问题（使用兜底法保证总和精确），但在 calcCartPromotion 的满减（promotionType == 4）分支中，仅优化了乘除顺序（`multiply().divide()` 替代 `divide().multiply()`），却未采用相同的兜底策略。当前逻辑对每个商品独立计算 `reduceAmount` 并直接 `setScale(2, HALF_EVEN)`，导致多个商品的 reduceAmount 总和可能不等于 fullReduction.getReducePrice()（与 Issue #356 同类问题）。例如：总价 30.00，满减 10.00，三件 10.00 商品 → 每件 reduceAmount = (10*10)/30 = 3.333... → setScale(2,HALF_EVEN)=3.33 → 总和 9.99。</p>
+
+                
+                <div class="traceability-section mb-4 border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="bg-gray-50 px-4 py-2 border-b border-gray-200 flex items-center gap-2">
+                        <span class="text-gray-500 text-xs font-medium">📍 上下文</span>
+                        
+                        <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium">OmsPromotionServiceImpl.calcCartPromotion</code>
+                        
+                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPromotionServiceImpl.java:100-105</span>
+                    </div>
+                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
+                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>100                         //(商品原价/总价)*满减金额，使用 multiply-divide 顺序避免 divide 精度损失
+101                         PmsSkuStock skuStock= getOriginalPrice(promotionProduct, item.getProductSkuId());
+102                         BigDecimal originalPrice = skuStock.getPrice();
+103                         BigDecimal reduceAmount = originalPrice.multiply(fullReduction.getReducePrice()).divide(totalAmount, 2, RoundingMode.HALF_EVEN);
+104                         cartPromotionItem.setReduceAmount(reduceAmount);
+105                         cartPromotionItem.setRealStock(skuStock.getStock()-skuStock.getLockStock());</code></pre>
+                    </div>
+                    
+                    <details class="border-t border-gray-200">
+                        <summary class="bg-gray-50 px-4 py-2 cursor-pointer text-xs text-gray-500 font-medium select-none">
+                            🔀 Diff 变更
+                            
+                            <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium ml-2">OmsPromotionServiceImpl.calcCartPromotion</code>
+                            
+                            <span class="text-gray-400 ml-2">(点击展开)</span>
+                        </summary>
+                        <div class="border border-gray-200 rounded overflow-x-auto">
+                            
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-hunk">@@ -88,10 +88,10 @@ public List<CartPromotionItem> calcCartPromotion(List<OmsCartItem> cartItemList)</span>
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">88</span>                         BeanUtils.copyProperties(item,cartPromotionItem);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">89</span>                         String message = getFullReductionPromotionMessage(fullReduction);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">90</span>                         cartPromotionItem.setPromotionMessage(message);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-del"><span class="inline-block w-10 text-right pr-3 text-red-700 opacity-60 select-none">91</span>-                        //(商品原价/总价)*满减金额</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">91</span>+                        //(商品原价/总价)*满减金额，使用 multiply-divide 顺序避免 divide 精度损失</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">92</span>                         PmsSkuStock skuStock= getOriginalPrice(promotionProduct, item.getProductSkuId());</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">93</span>                         BigDecimal originalPrice = skuStock.getPrice();</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-del"><span class="inline-block w-10 text-right pr-3 text-red-700 opacity-60 select-none">94</span>-                        BigDecimal reduceAmount = originalPrice.divide(totalAmount,RoundingMode.HALF_EVEN).multiply(fullReduction.getReducePrice());</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">94</span>+                        BigDecimal reduceAmount = originalPrice.multiply(fullReduction.getReducePrice()).divide(totalAmount, 2, RoundingMode.HALF_EVEN);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">95</span>                         cartPromotionItem.setReduceAmount(reduceAmount);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">96</span>                         cartPromotionItem.setRealStock(skuStock.getStock()-skuStock.getLockStock());</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">97</span>                         cartPromotionItem.setIntegration(promotionProduct.getGiftPoint());</span>
+                            
+                            
+                            
+                            
+                        </div>
+                    </details>
+                    
+                </div>
+                
+
+                <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                    <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
+                    <p class="text-gray-700">在满减分支中，应复用与 calcPerCouponAmount 相同的兜底算法：计算前 n-1 个商品的 reduceAmount（保留足够精度，如 scale=6），累加并从 totalReduce 中减去，最后一个商品取 remainder，最后统一 setScale(2, RoundingMode.HALF_UP)。</p>
+                </div>
+
+                <div class="flex items-center justify-between text-sm text-gray-500">
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPromotionServiceImpl.java:100-105</span>
+                    <span>置信度: 95%</span>
+                </div>
+            </div>
+            
+            <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-003">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 中 setScale(2, HALF_UP) 应在兜底后统一执行，而非每轮循环执行</h3>
+                    <div class="flex space-x-2">
+                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-medium">
+                            MEDIUM
+                        </span>
+                        <span class="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                            BUG
+                        </span>
+                    </div>
+                </div>
+
+                <p class="text-gray-700 mb-4">当前代码在每次循环内对 `couponAmount` 执行 `setScale(2, RoundingMode.HALF_UP)`，但 `remainingAmount` 的计算基于未舍入的高精度值（line 684 结果是 scale=3）。这虽不影响最终总和（因最后一项用 remainingAmount），但导致中间 `remainingAmount` 累积了未舍入的误差，且 `couponAmount` 被过早截断（如 3.333 → 3.33），使 `remainingAmount` 计算失真。正确做法是：所有中间计算保持高精度（如 scale=6），仅在赋值给 orderItem 前对最终值 setScale。</p>
+
+                
+                <div class="traceability-section mb-4 border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="bg-gray-50 px-4 py-2 border-b border-gray-200 flex items-center gap-2">
+                        <span class="text-gray-500 text-xs font-medium">📍 上下文</span>
+                        
+                        <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium">OmsPortalOrderServiceImpl.calcPerCouponAmount</code>
+                        
+                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:689-691</span>
+                    </div>
+                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
+                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>689          }
+690          couponAmount = couponAmount.setScale(2, RoundingMode.HALF_UP);
+691          orderItem.setCouponAmount(couponAmount);</code></pre>
+                    </div>
+                    
+                    <details class="border-t border-gray-200">
+                        <summary class="bg-gray-50 px-4 py-2 cursor-pointer text-xs text-gray-500 font-medium select-none">
+                            🔀 Diff 变更
+                            
+                            <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium ml-2">OmsPortalOrderServiceImpl.calcPerCouponAmount</code>
+                            
+                            <span class="text-gray-400 ml-2">(点击展开)</span>
+                        </summary>
+                        <div class="border border-gray-200 rounded overflow-x-auto">
+                            
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-hunk">@@ -673,9 +673,21 @@ private void handleCouponAmount(List<OmsOrderItem> orderItemList, SmsCouponHisto</span>
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">673</span>      */</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">674</span>     private void calcPerCouponAmount(List<OmsOrderItem> orderItemList, SmsCoupon coupon) {</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">675</span>         BigDecimal totalAmount = calcTotalAmount(orderItemList);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">676</span>+        BigDecimal couponAmountTotal = coupon.getAmount();</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">677</span>+        BigDecimal remainingAmount = couponAmountTotal;</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">678</span>+        int size = orderItemList.size();</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">679</span>+        for (int i = 0; i < size; i++) {</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">680</span>+            OmsOrderItem orderItem = orderItemList.get(i);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">681</span>+            BigDecimal couponAmount;</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">682</span>+            if (i < size - 1) {</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">683</span>+                //(商品价格/可用商品总价)*优惠券面额</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">684</span>+                couponAmount = orderItem.getProductPrice().divide(totalAmount, 3, RoundingMode.HALF_EVEN).multiply(couponAmountTotal);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">685</span>+                remainingAmount = remainingAmount.subtract(couponAmount);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">686</span>+            } else {</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">687</span>+                // last item gets the remainder to ensure total equals coupon amount</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">688</span>+                couponAmount = remainingAmount;</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">689</span>+            }</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">690</span>+            couponAmount = couponAmount.setScale(2, RoundingMode.HALF_UP);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">676</span>             orderItem.setCouponAmount(couponAmount);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">677</span>         }</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">678</span>     }</span>
+                            
+                            
+                            
+                            
+                        </div>
+                    </details>
+                    
+                </div>
+                
+
+                <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                    <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
+                    <p class="text-gray-700">将 `couponAmount = couponAmount.setScale(2, RoundingMode.HALF_UP);` 移至循环末尾赋值前，并确保 `couponAmount` 在中间计算中保持足够精度（如 divide 使用 scale=6）。或者更优：仅对最终 `couponAmount`（含最后一项）做 setScale，中间 `remainingAmount` 始终用高精度运算。</p>
+                </div>
+
+                <div class="flex items-center justify-between text-sm text-gray-500">
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:689-691</span>
+                    <span>置信度: 92%</span>
+                </div>
+            </div>
+            
+            <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-004">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 中 redundant comment and inconsistent rounding mode usage</h3>
+                    <div class="flex space-x-2">
+                        <span class="px-3 py-1 rounded-full text-sm font-medium severity-low">
+                            LOW
+                        </span>
+                        <span class="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                            STYLE
+                        </span>
+                    </div>
+                </div>
+
+                <p class="text-gray-700 mb-4">注释 '// last item gets the remainder to ensure total equals coupon amount' 正确但冗余（已由代码清晰体现）；且 `divide(..., 3, RoundingMode.HALF_EVEN)` 使用 scale=3 是临时精度，而最终输出为 scale=2，易引发维护者误解。建议移除冗余注释，并在注释中说明为何中间用 scale=3（如 'intermediate precision to minimize rounding error before final scaling'）。</p>
+
+                
+                <div class="traceability-section mb-4 border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="bg-gray-50 px-4 py-2 border-b border-gray-200 flex items-center gap-2">
+                        <span class="text-gray-500 text-xs font-medium">📍 上下文</span>
+                        
+                        <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium">OmsPortalOrderServiceImpl.calcPerCouponAmount</code>
+                        
+                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:687-687</span>
+                    </div>
+                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
+                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>687              // last item gets the remainder to ensure total equals coupon amount</code></pre>
+                    </div>
+                    
+                    <details class="border-t border-gray-200">
+                        <summary class="bg-gray-50 px-4 py-2 cursor-pointer text-xs text-gray-500 font-medium select-none">
+                            🔀 Diff 变更
+                            
+                            <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium ml-2">OmsPortalOrderServiceImpl.calcPerCouponAmount</code>
+                            
+                            <span class="text-gray-400 ml-2">(点击展开)</span>
+                        </summary>
+                        <div class="border border-gray-200 rounded overflow-x-auto">
+                            
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-hunk">@@ -673,9 +673,21 @@ private void handleCouponAmount(List<OmsOrderItem> orderItemList, SmsCouponHisto</span>
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">673</span>      */</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">674</span>     private void calcPerCouponAmount(List<OmsOrderItem> orderItemList, SmsCoupon coupon) {</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">675</span>         BigDecimal totalAmount = calcTotalAmount(orderItemList);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">676</span>+        BigDecimal couponAmountTotal = coupon.getAmount();</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">677</span>+        BigDecimal remainingAmount = couponAmountTotal;</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">678</span>+        int size = orderItemList.size();</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">679</span>+        for (int i = 0; i < size; i++) {</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">680</span>+            OmsOrderItem orderItem = orderItemList.get(i);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">681</span>+            BigDecimal couponAmount;</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">682</span>+            if (i < size - 1) {</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">683</span>+                //(商品价格/可用商品总价)*优惠券面额</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">684</span>+                couponAmount = orderItem.getProductPrice().divide(totalAmount, 3, RoundingMode.HALF_EVEN).multiply(couponAmountTotal);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">685</span>+                remainingAmount = remainingAmount.subtract(couponAmount);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">686</span>+            } else {</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">687</span>+                // last item gets the remainder to ensure total equals coupon amount</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">688</span>+                couponAmount = remainingAmount;</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">689</span>+            }</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">690</span>+            couponAmount = couponAmount.setScale(2, RoundingMode.HALF_UP);</span>
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">676</span>             orderItem.setCouponAmount(couponAmount);</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">677</span>         }</span>
+                            
+                            
+                            
+                            
+                            
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">678</span>     }</span>
+                            
+                            
+                            
+                            
+                        </div>
+                    </details>
+                    
+                </div>
+                
+
+                <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                    <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
+                    <p class="text-gray-700">删除行 687 的冗余注释；在 line 684 的 divide 调用前添加注释说明中间精度选择原因。</p>
+                </div>
+
+                <div class="flex items-center justify-between text-sm text-gray-500">
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:687-687</span>
+                    <span>置信度: 85%</span>
+                </div>
+            </div>
+            
+        </div>
+
+        <div class="mt-8 text-center text-gray-500 text-sm">
+            Generated by Code Sentinel
+        </div>
+    </div>
+</body>
+</html>

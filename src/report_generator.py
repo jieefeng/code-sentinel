@@ -23,6 +23,12 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         .severity-medium { background-color: #fef3c7; color: #92400e; }
         .severity-low { background-color: #dbeafe; color: #1e40af; }
         .severity-info { background-color: #f3f4f6; color: #374151; }
+        /* GitHub-style diff */
+        .diff-line { display: block; padding: 0 12px; font-family: 'Fira Code', 'Consolas', monospace; font-size: 12px; line-height: 20px; white-space: pre; }
+        .diff-add { background-color: #dafbe1; color: #1a7f37; }
+        .diff-del { background-color: #ffebe9; color: #cf222e; }
+        .diff-hunk { background-color: #ddf4ff; color: #0969da; font-weight: 600; }
+        .diff-ctx { background-color: #ffffff; color: #1f2328; }
     </style>
 </head>
 <body class="bg-gray-50 min-h-screen">
@@ -88,10 +94,32 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                     {% if issue.diff_hunk %}
                     <details class="border-t border-gray-200">
                         <summary class="bg-gray-50 px-4 py-2 cursor-pointer text-xs text-gray-500 font-medium select-none">
-                            🔀 Diff 变更 <span class="text-gray-400">(点击展开)</span>
+                            🔀 Diff 变更
+                            {% if issue.function_name %}
+                            <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium ml-2">{{ issue.function_name }}</code>
+                            {% endif %}
+                            <span class="text-gray-400 ml-2">(点击展开)</span>
                         </summary>
-                        <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
-                            <pre class="text-xs leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>{{ issue.diff_hunk }}</code></pre>
+                        <div class="border border-gray-200 rounded overflow-x-auto">
+                            {% set ns = namespace(old_line=0, new_line=0) %}
+                            {% for line in issue.diff_hunk.split('\n') %}
+                            {% if line.startswith('@@') %}
+                            {% set parts = line.split(' ') %}
+                            {% set ns.old_line = parts[1].split(',')[0]|int|abs %}
+                            {% set ns.new_line = parts[2].split(',')[0]|int %}
+                            <span class="diff-line diff-hunk">{{ line }}</span>
+                            {% elif line.startswith('+') and not line.startswith('+++') %}
+                            <span class="diff-line diff-add"><span class="inline-block w-10 text-right pr-3 text-green-700 opacity-60 select-none">{{ ns.new_line }}</span>{{ line }}</span>
+                            {% set ns.new_line = ns.new_line + 1 %}
+                            {% elif line.startswith('-') and not line.startswith('---') %}
+                            <span class="diff-line diff-del"><span class="inline-block w-10 text-right pr-3 text-red-700 opacity-60 select-none">{{ ns.old_line }}</span>{{ line }}</span>
+                            {% set ns.old_line = ns.old_line + 1 %}
+                            {% else %}
+                            <span class="diff-line diff-ctx"><span class="inline-block w-10 text-right pr-3 text-gray-400 select-none">{{ ns.old_line }}</span>{{ line }}</span>
+                            {% set ns.old_line = ns.old_line + 1 %}
+                            {% set ns.new_line = ns.new_line + 1 %}
+                            {% endif %}
+                            {% endfor %}
                         </div>
                     </details>
                     {% endif %}

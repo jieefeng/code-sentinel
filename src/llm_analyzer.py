@@ -7,7 +7,7 @@ from typing import Optional
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from .models import ReviewResult, Issue, CodeLocation, ConfidenceThreshold
+from .models import ReviewResult, Issue, Severity, CodeLocation, ConfidenceThreshold
 from .languages.base import CodeSlice
 
 
@@ -72,11 +72,38 @@ class LLMAnalyzer:
         json_str = re.sub(r'```json\s*', '', json_str)
         json_str = re.sub(r'```\s*$', '', json_str)
 
+        json_str = json_str.strip()
+
+        # Extract JSON object from surrounding text
+        first_brace = json_str.find("{")
+        last_brace = json_str.rfind("}")
+        if first_brace != -1 and last_brace > first_brace:
+            json_str = json_str[first_brace:last_brace + 1]
+
+
         # Remove trailing commas
         json_str = re.sub(r',\s*}', '}', json_str)
         json_str = re.sub(r',\s*]', ']', json_str)
 
-        return json_str.strip()
+        # First try: parse as-is
+        try:
+            json.loads(json_str)
+            return json_str
+        except json.JSONDecodeError:
+            pass
+
+        # Second try: convert single quotes to double quotes
+        if "'" in json_str:
+            if '"' not in json_str:
+                json_str = json_str.replace("'", '"')
+            else:
+                json_str = re.sub(r"(?<=\{|,)\s*'([^']*?)'\s*:", ' "\\1":', json_str)
+                json_str = re.sub(r":\s*'([^']*?)'(?=\s*[,}\]])", ': "\\1"', json_str)
+            # Re-remove trailing commas after quote conversion
+            json_str = re.sub(r',\s*}', '}', json_str)
+            json_str = re.sub(r',\s*]', ']', json_str)
+
+        return json_str
 
     def parse_response(self, response: str) -> ReviewResult:
         """Parse LLM response.
@@ -97,7 +124,21 @@ class LLMAnalyzer:
         try:
             data = json.loads(json_str)
         except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse JSON: {e}")
+            return ReviewResult(
+                summary="LLM 输出解析失败",
+                issues=[
+                    Issue(
+                        id="ISS-000",
+                        severity=Severity.INFO,
+                        category="OTHER",
+                        title="LLM 输出解析失败",
+                        description=f"无法解析 LLM 输出: {str(e)}",
+                        suggestion="请检查 LLM API 配置",
+                        location=CodeLocation(file="", start_line=0, end_line=0),
+                        confidence=0.0,
+                    )
+                ],
+            )
 
         # Validate schema
         try:
