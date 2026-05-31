@@ -1,21 +1,123 @@
 """LLM analyzer for code review."""
 
+import json
+import re
 from typing import Optional
 
-from .models import ReviewResult
+import httpx
+from pydantic import BaseModel, ValidationError
+
+from .models import ReviewResult, Issue, CodeLocation, ConfidenceThreshold
 from .languages.base import CodeSlice
 
 
 class LLMAnalyzer:
     """Analyze code using LLM."""
 
-    def __init__(self, api_key: Optional[str] = None):
+    def __init__(self, api_key: Optional[str] = None, api_url: Optional[str] = None, model: Optional[str] = None):
         """Initialize LLM analyzer.
 
         Args:
             api_key: API key for LLM service.
+            api_url: API endpoint URL.
+            model: Model name.
         """
         self.api_key = api_key
+        self.api_url = api_url
+        self.model = model or "qwen3.6-35b-a3b"
+
+    def call_llm_api(self, prompt: str) -> str:
+        """Call LLM API.
+
+        Args:
+            prompt: Prompt to send to LLM.
+
+        Returns:
+            LLM response.
+
+        Raises:
+            httpx.HTTPStatusError: If API call fails.
+        """
+        response = httpx.post(
+            self.api_url,
+            json={
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": "你是一位资深代码审查专家，擅长识别代码中的安全漏洞、性能问题和质量问题。你的任务是分析代码变更，识别潜在的问题，并提供具体的改进建议。你必须返回有效的 JSON 格式。"},
+                    {"role": "user", "content": prompt}
+                ],
+                "temperature": 0.1,
+                "max_tokens": 4000
+            },
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json"
+            },
+            timeout=120.0
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data["choices"][0]["message"]["content"]
+
+    def repair_json(self, json_str: str) -> str:
+        """Repair common JSON errors.
+
+        Args:
+            json_str: JSON string to repair.
+
+        Returns:
+            Repaired JSON string.
+        """
+        # Remove markdown code blocks
+        json_str = re.sub(r'```json\s*', '', json_str)
+        json_str = re.sub(r'```\s*$', '', json_str)
+
+        # Remove trailing commas
+        json_str = re.sub(r',\s*}', '}', json_str)
+        json_str = re.sub(r',\s*]', ']', json_str)
+
+        return json_str.strip()
+
+    def parse_response(self, response: str) -> ReviewResult:
+        """Parse LLM response.
+
+        Args:
+            response: LLM response.
+
+        Returns:
+            ReviewResult object.
+
+        Raises:
+            ValueError: If JSON parsing or validation fails.
+        """
+        # Repair JSON
+        json_str = self.repair_json(response)
+
+        # Parse JSON
+        try:
+            data = json.loads(json_str)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Failed to parse JSON: {e}")
+
+        # Validate schema
+        try:
+            # Convert issues
+            issues = []
+            if "issues" in data:
+                for issue_data in data["issues"]:
+                    # Convert location dict to CodeLocation
+                    if "location" in issue_data and isinstance(issue_data["location"], dict):
+                        issue_data["location"] = CodeLocation(**issue_data["location"])
+                    # Convert issue dict to Issue object
+                    if isinstance(issue_data, dict):
+                        issue = Issue(**issue_data)
+                        issues.append(issue)
+
+            result = ReviewResult(summary=data["summary"], issues=issues)
+        except (ValidationError, TypeError, KeyError) as e:
+            raise ValueError(f"Failed to validate schema: {e}")
+
+        return result
 
     def build_prompt(self, slices: list[CodeSlice], pr_title: str, pr_description: str) -> str:
         """Build prompt for LLM analysis.
@@ -96,22 +198,47 @@ class LLMAnalyzer:
 ```"""
         return prompt
 
-    def analyze(self, slices: list[CodeSlice], pr_title: str, pr_description: str) -> ReviewResult:
+    def filter_issues(self, issues: list[Issue], confidence_threshold: ConfidenceThreshold) -> list[Issue]:
+        """Filter issues by confidence threshold.
+
+        Args:
+            issues: List of issues.
+            confidence_threshold: Confidence threshold configuration.
+
+        Returns:
+            Filtered list of issues.
+        """
+        filtered_issues = []
+        for issue in issues:
+            threshold = getattr(confidence_threshold, issue.severity.lower(), 0.2)
+            if issue.confidence >= threshold:
+                filtered_issues.append(issue)
+        return filtered_issues
+
+    def analyze(self, slices: list[CodeSlice], pr_title: str, pr_description: str, confidence_threshold: Optional[ConfidenceThreshold] = None) -> ReviewResult:
         """Analyze code slices using LLM.
 
         Args:
             slices: List of CodeSlice objects to analyze.
             pr_title: PR title.
             pr_description: PR description.
+            confidence_threshold: Confidence threshold configuration. If None, no filtering is applied.
 
         Returns:
             ReviewResult object with analysis results.
         """
-        # This is a placeholder implementation
-        # In a real implementation, this would call an LLM API
+        # Build prompt
+        prompt = self.build_prompt(slices, pr_title, pr_description)
 
-        # For now, return a mock result
-        return ReviewResult(
-            summary=f"Analyzed {len(slices)} code slices",
-            issues=[],
-        )
+        # Call LLM API
+        response = self.call_llm_api(prompt)
+
+        # Parse response
+        result = self.parse_response(response)
+
+        # Filter issues by confidence threshold
+        if confidence_threshold is not None:
+            filtered_issues = self.filter_issues(result.issues, confidence_threshold)
+            result = ReviewResult(summary=result.summary, issues=filtered_issues)
+
+        return result

@@ -1,6 +1,7 @@
 """CLI entry point for Code Sentinel."""
 
 import sys
+import threading
 import webbrowser
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from dotenv import load_dotenv
 from .context_slicer import ContextSlicer
 from .github_client import GitHubClient
 from .llm_analyzer import LLMAnalyzer
+from .models import ConfidenceThreshold
 from .report_generator import ReportGenerator
 
 # Load .env file from project root
@@ -30,7 +32,11 @@ def cli():
 @click.option("--model", envvar="LLM_MODEL", default="qwen3.6-35b-a3b", help="LLM model name")
 @click.option("--output", default="report.html", help="Output HTML file path")
 @click.option("--open-browser/--no-open-browser", default=True, help="Open report in browser")
-def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, output: str, open_browser: bool):
+@click.option("--confidence-high", default=0.8, help="Confidence threshold for HIGH severity issues")
+@click.option("--confidence-medium", default=0.6, help="Confidence threshold for MEDIUM severity issues")
+@click.option("--confidence-low", default=0.4, help="Confidence threshold for LOW severity issues")
+@click.option("--confidence-info", default=0.2, help="Confidence threshold for INFO severity issues")
+def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, output: str, open_browser: bool, confidence_high: float, confidence_medium: float, confidence_low: float, confidence_info: float):
     """Review a GitHub Pull Request.
 
     PR_URL: GitHub PR URL (e.g., https://github.com/owner/repo/pull/123)
@@ -74,6 +80,11 @@ def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, outp
         for change in changes:
             click.echo(f"Processing {change.filename}...")
 
+            # Check if patch exists
+            if not change.patch:
+                click.echo(f"  Warning: No patch data for {change.filename}, skipping")
+                continue
+
             # Get full file content
             try:
                 content = github_client.get_file_content(owner, repo, change.filename, head_sha)
@@ -91,8 +102,17 @@ def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, outp
 
         # Analyze with LLM
         click.echo("Analyzing code with LLM...")
-        llm_analyzer = LLMAnalyzer(api_key=api_key)
-        result = llm_analyzer.analyze(all_slices, pr_info.title, pr_info.description)
+        llm_analyzer = LLMAnalyzer(api_key=api_key, api_url=api_url, model=model)
+
+        # Create confidence threshold
+        confidence_threshold = ConfidenceThreshold(
+            high=confidence_high,
+            medium=confidence_medium,
+            low=confidence_low,
+            info=confidence_info
+        )
+
+        result = llm_analyzer.analyze(all_slices, pr_info.title, pr_info.description, confidence_threshold)
 
         click.echo(f"Found {len(result.issues)} issues")
 
@@ -102,9 +122,10 @@ def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, outp
         report_path = report_generator.save_report(result, output)
         click.echo(f"Report saved to: {report_path}")
 
-        # Open in browser
+        # Open in browser (non-blocking)
         if open_browser:
-            webbrowser.open(f"file://{report_path.absolute()}")
+            url = f"file://{report_path.absolute()}"
+            threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
 
         click.echo("Review completed!")
 
