@@ -190,7 +190,10 @@ class LLMAnalyzer:
 4. 详细描述
 5. 修复建议
 6. 问题位置（文件名和行号）
-7. 置信度 (0.0-1.0)
+7. 触发问题的代码片段（location 范围内的精确代码，每行格式为 `行号  代码内容`）
+8. 所在函数或方法名（如 `ClassName.methodName`）
+9. 该函数对应的 diff 变更片段（包含 @@ hunk header）
+10. 置信度 (0.0-1.0)
 
 请以 JSON 格式返回结果。
 
@@ -211,6 +214,9 @@ class LLMAnalyzer:
         "start_line": 10,
         "end_line": 20
       }},
+      "code_snippet": "10  代码内容第一行\\n11  代码内容第二行",
+      "function_name": "ClassName.methodName",
+      "diff_hunk": "@@ -10,6 +10,8 @@\\n context\\n+added line",
       "confidence": 0.9
     }}
   ]
