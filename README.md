@@ -22,6 +22,7 @@ AI-powered PR Review Assistant for multi-language code analysis.
 ### 安装
 
 ```bash
+pip install -r requirements.txt
 pip install -e .
 ```
 
@@ -87,22 +88,51 @@ CLI 输出 + 浏览器打开报告
 
 | 依赖 | 版本 | 用途 |
 |------|------|------|
-| requests | >=2.31.0 | GitHub API 调用 |
-| httpx | >=0.25.0 | LLM API 调用 |
-| pydantic | >=2.0.0 | JSON Schema 校验 |
-| jinja2 | >=3.1.0 | HTML 模板渲染 |
-| click | >=8.1.0 | CLI 参数解析 |
-| tree-sitter | >=0.20.0 | AST 解析 |
-| tree-sitter-java | >=0.20.0 | Java grammar |
-| tree-sitter-python | >=0.21.0 | Python grammar |
-| tree-sitter-typescript | >=0.21.0 | TypeScript grammar |
-| tree-sitter-javascript | >=0.21.0 | JavaScript grammar |
+| requests | >=2.31.0 | GitHub API 调用，获取 PR Diff 和文件内容 |
+| httpx | >=0.25.0 | LLM API 调用，支持超时配置 |
+| pydantic | >=2.0.0 | JSON Schema 校验，确保 LLM 输出格式正确 |
+| jinja2 | >=3.1.0 | HTML 模板渲染，生成可视化报告 |
+| click | >=8.1.0 | CLI 参数解析，提供命令行交互 |
+| tree-sitter | >=0.20.0 | AST 解析核心库 |
+| tree-sitter-java | >=0.20.0 | Java 语法支持，用于智能切片 |
+| python-dotenv | >=1.0.0 | 环境变量管理，从 .env 文件加载配置 |
 
 ## 原创功能说明
 
-- **AST 智能切片**：基于 tree-sitter 的上下文提取算法
-- **JSON 三层防御**：LLM 输出的工程化处理
-- **CLI 工具**：完整的命令行交互体验
+### AST 智能切片
+
+**设计思路**：基于 tree-sitter 解析语法树，精准定位变更方法边界。相比简单的行号范围提取，AST 切片能：
+- 正确识别方法边界（包括嵌套方法）
+- 提取完整的上下文（方法签名、注解、注释）
+- 控制 token 预算，避免超出 LLM 上下文窗口
+
+**为什么不用现有方案**：
+- SonarQube/CodeQL：重量级，需要完整的构建环境，不适合 PR 级别的快速分析
+- 简单的行号提取：无法理解代码结构，容易截断方法或包含无关代码
+
+**源码**：[`src/context_slicer.py`](src/context_slicer.py)
+
+### JSON 三层防御
+
+**设计思路**：LLM 输出的 JSON 经常存在格式问题（多余逗号、未转义字符、Markdown 包裹）。三层防御确保稳定解析：
+1. **System Prompt 强约束**：在 Prompt 中明确要求纯 JSON 输出
+2. **JSON Repair 兜底**：自动修复常见格式问题（尾逗号、未转义换行）
+3. **Schema 校验降级**：使用 Pydantic 验证结构，失败时返回友好的降级结果
+
+**为什么不用现有方案**：
+- 直接 `json.loads()`：LLM 输出不稳定，经常解析失败
+- 正则提取：过于脆弱，无法处理嵌套结构
+
+**源码**：[`src/llm_analyzer.py`](src/llm_analyzer.py)
+
+### CLI 工具
+
+**设计思路**：基于 Click 框架提供完整的命令行交互，支持：
+- 参数验证和帮助信息
+- 环境变量和命令行参数双重配置
+- 进度反馈和错误处理
+
+**源码**：[`src/cli.py`](src/cli.py)
 
 ## 未来扩展方向
 
