@@ -21,7 +21,7 @@ Code Sentinel 当前的误报与漏报控制机制较为基础：
 - 无历史数据积累
 - 无置信度校准
 
-**目标：** 分三阶段建立完整的误报/漏报控制体系，逐步降低误报率。
+**目标：** 分两阶段建立完整的误报/漏报控制体系，逐步降低误报率。
 
 ---
 
@@ -31,7 +31,6 @@ Code Sentinel 当前的误报与漏报控制机制较为基础：
 |------|------|------|----------|
 | Phase 1 | Prompt 优化 + 轻量验证 | 快速降低误报率 30-50% | 1-2 周 |
 | Phase 2 | 反馈闭环 + 历史学习 | 建立持续改进机制 | 3-4 周 |
-| Phase 3 | 多维度验证（可选） | 对高严重度 issue 深度验证 | 按需 |
 
 ---
 
@@ -235,63 +234,9 @@ def calculate_adaptive_threshold(category: str, target_fp_rate: float = 0.1) -> 
 
 ---
 
-## 5. Phase 3：多维度验证体系（可选）
+## 5. 架构变更概览
 
-**触发条件：** Phase 1+2 实施后，误报率仍然不可接受时启用。
-
-### 5.1 多 Prompt 验证
-
-**目标：** 用多个独立视角验证高严重度 issue，降低漏报率。
-
-**实现方式：**
-- 对 HIGH/MEDIUM severity 的 issue，启动 3 个并行验证器：
-  1. **正确性验证器** — 从代码逻辑角度验证
-  2. **安全性验证器** — 从安全漏洞角度验证
-  3. **影响面验证器** — 从实际影响范围验证
-
-**验证器架构：**
-
-```python
-class IssueVerifier:
-    """多维度验证器"""
-
-    def __init__(self, llm_analyzer: LLMAnalyzer):
-        self.analyzer = llm_analyzer
-        self.verifiers = [
-            CorrectnessVerifier(),
-            SecurityVerifier(),
-            ImpactVerifier(),
-        ]
-
-    def verify(self, issue: Issue, context: CodeContext) -> VerificationResult:
-        """多维度验证"""
-        results = []
-        for verifier in self.verifiers:
-            result = verifier.verify(issue, context)
-            results.append(result)
-
-        # 综合判断：至少 2/3 验证器确认才保留
-        confirmed = sum(1 for r in results if r.confirmed) >= 2
-        return VerificationResult(
-            confirmed=confirmed,
-            details=results
-        )
-```
-
-### 5.2 上下文增强
-
-**目标：** 引入更多上下文信息辅助判断。
-
-**新增上下文来源：**
-1. **Git Blame** — 查看变更行的作者和历史，判断是否是项目惯例
-2. **项目规范** — 读取 `.editorconfig`、`pyproject.toml` 等配置，判断风格偏好
-3. **历史 PR** — 查询类似变更的审查结果，参考历史判断
-
----
-
-## 6. 架构变更概览
-
-### 6.1 新增文件
+### 5.1 新增文件
 
 | 文件 | 用途 |
 |------|------|
@@ -301,7 +246,7 @@ class IssueVerifier:
 | `tests/test_verifier.py` | 验证器测试 |
 | `tests/test_feedback.py` | 反馈系统测试 |
 
-### 6.2 修改文件
+### 5.2 修改文件
 
 | 文件 | 修改内容 |
 |------|----------|
@@ -310,7 +255,7 @@ class IssueVerifier:
 | `src/report_generator.py` | 展示验证统计、添加反馈按钮 |
 | `src/cli.py` | 添加 `--no-verify` 选项、反馈相关命令 |
 
-### 6.3 数据流变更
+### 5.3 数据流变更
 
 **Phase 1 数据流：**
 ```
@@ -334,9 +279,9 @@ HTML 报告 → 用户反馈 → FeedbackCollector → SQLite
 
 ---
 
-## 7. 测试策略
+## 6. 测试策略
 
-### 7.1 单元测试
+### 6.1 单元测试
 
 - `test_verifier.py` — 验证器逻辑测试
   - 测试验证器正确保留真阳性
@@ -348,12 +293,12 @@ HTML 报告 → 用户反馈 → FeedbackCollector → SQLite
   - 测试统计计算
   - 测试阈值自适应算法
 
-### 7.2 集成测试
+### 6.2 集成测试
 
 - 端到端测试：从 PR 分析到验证到报告生成
 - 反馈闭环测试：从报告到反馈到阈值调整
 
-### 7.3 准确率评估
+### 6.3 准确率评估
 
 - 准备标注数据集（100+ 已知误报/漏报的 case）
 - 对比 Phase 1 前后的误报率变化
@@ -361,7 +306,7 @@ HTML 报告 → 用户反馈 → FeedbackCollector → SQLite
 
 ---
 
-## 8. 风险与缓解
+## 7. 风险与缓解
 
 | 风险 | 影响 | 缓解措施 |
 |------|------|----------|
@@ -372,7 +317,7 @@ HTML 报告 → 用户反馈 → FeedbackCollector → SQLite
 
 ---
 
-## 9. 成功指标
+## 8. 成功指标
 
 | 指标 | Phase 1 目标 | Phase 2 目标 |
 |------|--------------|--------------|
@@ -383,7 +328,7 @@ HTML 报告 → 用户反馈 → FeedbackCollector → SQLite
 
 ---
 
-## 10. 附录
+## 9. 附录
 
 ### A. 相关文件
 
