@@ -1,9 +1,12 @@
 """Integration tests for multi-language support."""
 
+import json
 import pytest
 from unittest.mock import Mock, patch
 from src.github_client import GitHubClient
 from src.context_slicer import ContextSlicer
+from src.llm_analyzer import LLMAnalyzer
+from src.models import ConfidenceThreshold
 from src.languages.registry import LanguageRegistry
 
 
@@ -160,3 +163,160 @@ def test_empty_pr_processing(github_client, context_slicer):
 
         slices = context_slicer.slice_files(changes)
         assert len(slices) == 0
+
+
+@patch('src.llm_analyzer.httpx.post')
+def test_complete_flow_with_llm(mock_post, github_client, context_slicer):
+    """Test complete flow with LLM analysis."""
+    # Mock API responses
+    mock_files_response = Mock()
+    mock_files_response.json.return_value = [
+        {
+            "filename": "src/main.py",
+            "status": "modified",
+            "patch": "@@ -1,3 +1,4 @@\n def function1():\n     print('hello')\n+    # added comment\n     return True",
+        },
+    ]
+    mock_files_response.raise_for_status = Mock()
+
+    # Mock LLM API response
+    mock_llm_response = Mock()
+    mock_llm_response.json.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps({
+                        "summary": "Test summary",
+                        "issues": [
+                            {
+                                "id": "ISSUE-001",
+                                "severity": "HIGH",
+                                "category": "SECURITY",
+                                "title": "Test issue",
+                                "description": "Test description",
+                                "suggestion": "Test suggestion",
+                                "location": {
+                                    "file": "src/main.py",
+                                    "start_line": 1,
+                                    "end_line": 3
+                                },
+                                "confidence": 0.9
+                            }
+                        ]
+                    })
+                }
+            }
+        ]
+    }
+    mock_llm_response.raise_for_status = Mock()
+
+    with patch.object(github_client.session, 'get', return_value=mock_files_response):
+        # Get file changes
+        changes = github_client.get_pr_files("owner", "repo", 123)
+        assert len(changes) == 1
+
+        # Set content
+        changes[0].content = "def function1():\n    print('hello')\n    return True"
+
+        # Slice all files
+        slices = context_slicer.slice_files(changes)
+        assert len(slices) == 1
+
+        # Analyze with LLM
+        mock_post.return_value = mock_llm_response
+        llm_analyzer = LLMAnalyzer(api_key="test", api_url="https://api.example.com")
+        result = llm_analyzer.analyze(slices, "Test PR", "Test description")
+
+        # Verify result
+        assert result.summary == "Test summary"
+        assert len(result.issues) == 1
+        assert result.issues[0].id == "ISSUE-001"
+        assert result.issues[0].severity == "HIGH"
+
+
+@patch('src.llm_analyzer.httpx.post')
+def test_complete_flow_with_confidence_filtering(mock_post, github_client, context_slicer):
+    """Test complete flow with confidence threshold filtering."""
+    # Mock API responses
+    mock_files_response = Mock()
+    mock_files_response.json.return_value = [
+        {
+            "filename": "src/main.py",
+            "status": "modified",
+            "patch": "@@ -1,3 +1,4 @@\n def function1():\n     print('hello')\n+    # added comment\n     return True",
+        },
+    ]
+    mock_files_response.raise_for_status = Mock()
+
+    # Mock LLM API response with multiple issues
+    mock_llm_response = Mock()
+    mock_llm_response.json.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps({
+                        "summary": "Test summary",
+                        "issues": [
+                            {
+                                "id": "ISSUE-001",
+                                "severity": "HIGH",
+                                "category": "SECURITY",
+                                "title": "High confidence issue",
+                                "description": "Test description",
+                                "suggestion": "Test suggestion",
+                                "location": {
+                                    "file": "src/main.py",
+                                    "start_line": 1,
+                                    "end_line": 3
+                                },
+                                "confidence": 0.9
+                            },
+                            {
+                                "id": "ISSUE-002",
+                                "severity": "HIGH",
+                                "category": "SECURITY",
+                                "title": "Low confidence issue",
+                                "description": "Test description",
+                                "suggestion": "Test suggestion",
+                                "location": {
+                                    "file": "src/main.py",
+                                    "start_line": 1,
+                                    "end_line": 3
+                                },
+                                "confidence": 0.5
+                            }
+                        ]
+                    })
+                }
+            }
+        ]
+    }
+    mock_llm_response.raise_for_status = Mock()
+
+    with patch.object(github_client.session, 'get', return_value=mock_files_response):
+        # Get file changes
+        changes = github_client.get_pr_files("owner", "repo", 123)
+        assert len(changes) == 1
+
+        # Set content
+        changes[0].content = "def function1():\n    print('hello')\n    return True"
+
+        # Slice all files
+        slices = context_slicer.slice_files(changes)
+        assert len(slices) == 1
+
+        # Analyze with LLM without confidence threshold
+        mock_post.return_value = mock_llm_response
+        llm_analyzer = LLMAnalyzer(api_key="test", api_url="https://api.example.com")
+        result = llm_analyzer.analyze(slices, "Test PR", "Test description")
+
+        # Verify both issues are returned
+        assert len(result.issues) == 2
+
+        # Analyze with LLM with confidence threshold
+        confidence_threshold = ConfidenceThreshold(high=0.8)
+        result = llm_analyzer.analyze(slices, "Test PR", "Test description", confidence_threshold)
+
+        # Verify only high confidence issue is returned
+        assert len(result.issues) == 1
+        assert result.issues[0].confidence == 0.9
