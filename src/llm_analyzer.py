@@ -80,6 +80,7 @@ class LLMAnalyzer:
         if first_brace != -1 and last_brace > first_brace:
             json_str = json_str[first_brace:last_brace + 1]
 
+
         # Remove trailing commas
         json_str = re.sub(r',\s*}', '}', json_str)
         json_str = re.sub(r',\s*]', ']', json_str)
@@ -293,9 +294,6 @@ class LLMAnalyzer:
         Returns:
             ReviewResult object with analysis results.
         """
-        if not slices:
-            return ReviewResult(summary="没有需要分析的代码变更", issues=[])
-
         # Build prompt
         prompt = self.build_prompt(slices, pr_title, pr_description)
 

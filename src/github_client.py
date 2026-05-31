@@ -6,6 +6,7 @@ from typing import Optional
 import requests
 
 from .models import PRInfo, FileChange
+from .languages.registry import LanguageRegistry
 
 
 class GitHubClient:
@@ -13,16 +14,20 @@ class GitHubClient:
 
     BASE_URL = "https://api.github.com"
 
-    def __init__(self, token: Optional[str] = None):
+    def __init__(self, token: Optional[str] = None, language_registry: Optional[LanguageRegistry] = None):
         """Initialize GitHub client.
 
         Args:
             token: GitHub personal access token for authentication.
+            language_registry: LanguageRegistry instance for file filtering.
         """
         self.session = requests.Session()
         if token:
             self.session.headers["Authorization"] = f"token {token}"
         self.session.headers["Accept"] = "application/vnd.github.v3+json"
+
+        # Use language registry for file filtering
+        self.language_registry = language_registry or LanguageRegistry()
 
     def parse_pr_url(self, pr_url: str) -> tuple[str, str, int]:
         """Parse GitHub PR URL to extract owner, repo, and PR number.
@@ -75,7 +80,7 @@ class GitHubClient:
             pr_number: Pull request number.
 
         Returns:
-            List of FileChange objects.
+            List of FileChange objects for supported files.
         """
         url = f"{self.BASE_URL}/repos/{owner}/{repo}/pulls/{pr_number}/files"
         response = self.session.get(url)
@@ -84,15 +89,20 @@ class GitHubClient:
 
         changes = []
         for file_data in files_data:
-            # Only process Java files
-            if not file_data["filename"].endswith(".java"):
+            filename = file_data["filename"]
+
+            # Use language registry to check if file is supported and get analyzer
+            analyzer = self.language_registry.get_analyzer_for_file(filename)
+            if analyzer is None:
                 continue
+            language = analyzer.LANGUAGE_NAME
 
             change = FileChange(
-                filename=file_data["filename"],
+                filename=filename,
                 status=file_data["status"],
                 patch=file_data.get("patch", ""),
                 content=None,
+                language=language,
             )
             changes.append(change)
 
