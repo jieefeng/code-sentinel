@@ -8,6 +8,12 @@
 
 基于设计文档，实现 code-sentinel 的核心功能，使其成为一个真正可用的 AI 代码评审工具。
 
+**简化原则**：
+- 移除模型验证功能（用户可以通过测试验证）
+- 移除配置文件支持（CLI 参数足够）
+- 移除流式响应（不是核心功能）
+- 保留重试机制（网络不稳定时需要）
+
 ---
 
 ## 实现阶段
@@ -20,7 +26,7 @@
 
 **具体工作**：
 1. 修改 `src/llm_analyzer.py`
-2. 使用 httpx 实现异步 LLM API 调用
+2. 使用 httpx 实现 LLM API 调用
 3. 支持 OpenAI 兼容 API 格式
 4. 支持重试机制
 
@@ -46,7 +52,7 @@ class LLMAnalyzer:
         self.api_url = api_url
         self.model = model or "qwen3.6-35b-a3b"
 
-    async def call_llm_api(self, prompt: str) -> str:
+    def call_llm_api(self, prompt: str) -> str:
         """Call LLM API.
 
         Args:
@@ -55,27 +61,26 @@ class LLMAnalyzer:
         Returns:
             LLM response.
         """
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                self.api_url,
-                json={
-                    "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": "系统提示词"},
-                        {"role": "user", "content": prompt}
-                    ],
-                    "temperature": 0.1,
-                    "max_tokens": 4000
-                },
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json"
-                },
-                timeout=30.0
-            )
-            response.raise_for_status()
-            data = response.json()
-            return data["choices"][0]["message"]["content"]
+        response = httpx.post(
+            self.api_url,
+            json={
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": "系统提示词"},
+                    {"role": "user", "content": prompt}
+                ],
+                "temperature": 0.1,
+                "max_tokens": 4000
+            },
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json"
+            },
+            timeout=30.0
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data["choices"][0]["message"]["content"]
 
     def analyze(self, slices: list[CodeSlice], pr_title: str, pr_description: str) -> ReviewResult:
         """Analyze code slices using LLM.
@@ -333,46 +338,37 @@ class LLMAnalyzer:
 **具体工作**：
 1. 修改 `src/cli.py`，添加模型配置参数
 2. 修改 `src/llm_analyzer.py`，支持模型配置
-3. 添加模型验证功能
 
 **实现细节**：
 ```python
 # src/cli.py
 @cli.command()
 @click.option("--model", envvar="LLM_MODEL", default="qwen3.6-35b-a3b", help="LLM model name")
-@click.option("--temperature", envvar="LLM_TEMPERATURE", default=0.1, help="LLM temperature")
-@click.option("--max-tokens", envvar="LLM_MAX_TOKENS", default=4000, help="LLM max tokens")
-def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, output: str, open_browser: bool, confidence_high: float, confidence_medium: float, confidence_low: float, confidence_info: float, temperature: float, max_tokens: int):
+def review(pr_url: str, token: str, api_key: str, api_url: str, model: str, output: str, open_browser: bool, confidence_high: float, confidence_medium: float, confidence_low: float, confidence_info: float):
     # ... 其他代码 ...
 
     # Create LLM analyzer
     llm_analyzer = LLMAnalyzer(
         api_key=api_key,
         api_url=api_url,
-        model=model,
-        temperature=temperature,
-        max_tokens=max_tokens
+        model=model
     )
 
 # src/llm_analyzer.py
 class LLMAnalyzer:
-    def __init__(self, api_key: Optional[str] = None, api_url: Optional[str] = None, model: Optional[str] = None, temperature: float = 0.1, max_tokens: int = 4000):
+    def __init__(self, api_key: Optional[str] = None, api_url: Optional[str] = None, model: Optional[str] = None):
         """Initialize LLM analyzer.
 
         Args:
             api_key: API key for LLM service.
             api_url: API endpoint URL.
             model: Model name.
-            temperature: Temperature parameter.
-            max_tokens: Max tokens parameter.
         """
         self.api_key = api_key
         self.api_url = api_url
         self.model = model or "qwen3.6-35b-a3b"
-        self.temperature = temperature
-        self.max_tokens = max_tokens
 
-    async def call_llm_api(self, prompt: str) -> str:
+    def call_llm_api(self, prompt: str) -> str:
         """Call LLM API.
 
         Args:
@@ -381,27 +377,26 @@ class LLMAnalyzer:
         Returns:
             LLM response.
         """
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                self.api_url,
-                json={
-                    "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": "系统提示词"},
-                        {"role": "user", "content": prompt}
-                    ],
-                    "temperature": self.temperature,
-                    "max_tokens": self.max_tokens
-                },
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json"
-                },
-                timeout=30.0
-            )
-            response.raise_for_status()
-            data = response.json()
-            return data["choices"][0]["message"]["content"]
+        response = httpx.post(
+            self.api_url,
+            json={
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": "系统提示词"},
+                    {"role": "user", "content": prompt}
+                ],
+                "temperature": 0.1,
+                "max_tokens": 4000
+            },
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json"
+            },
+            timeout=30.0
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data["choices"][0]["message"]["content"]
 ```
 
 **验证方式**：
@@ -505,7 +500,7 @@ def test_review_command():
                     mock_report_generator.return_value.save_report.return_value = Mock()
 
                     # Run review command
-                    result = review(pr_url="https://github.com/owner/repo/pull/123", token="test-token", api_key="test-key", api_url="https://api.example.com", model="test-model", output="report.html", open_browser=False, confidence_high=0.8, confidence_medium=0.6, confidence_low=0.4, confidence_info=0.2, temperature=0.1, max_tokens=4000)
+                    result = review(pr_url="https://github.com/owner/repo/pull/123", token="test-token", api_key="test-key", api_url="https://api.example.com", model="test-model", output="report.html", open_browser=False, confidence_high=0.8, confidence_medium=0.6, confidence_low=0.4, confidence_info=0.2)
 
                     # Verify
                     assert result is None
@@ -516,7 +511,7 @@ def test_review_command():
 **目标**：提高响应速度，优化资源占用
 
 **具体工作**：
-1. 优化 httpx 异步调用
+1. 优化 httpx 调用
 2. 优化上下文大小控制
 3. 优化提示词长度
 
@@ -626,7 +621,7 @@ def test_review_command():
 ### 风险 4：响应速度慢
 
 **应对**：
-- 优化 httpx 异步调用
+- 优化 httpx 调用
 - 控制上下文大小
 - 优化提示词长度
 
