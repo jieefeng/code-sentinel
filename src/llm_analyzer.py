@@ -145,6 +145,16 @@ class LLMAnalyzer:
                 code_context_parts.append(f"### 文件: {slice.file}")
                 code_context_parts.append(f"函数: {slice.function_name}")
                 code_context_parts.append(f"行号: {slice.start_line}-{slice.end_line}")
+
+                # Add diff hunks if available
+                if slice.diff_hunks:
+                    code_context_parts.append(f"\n**代码变更 (diff):**")
+                    code_context_parts.append("```diff")
+                    code_context_parts.extend(slice.diff_hunks)
+                    code_context_parts.append("```")
+
+                # Add full function code
+                code_context_parts.append(f"\n**完整函数代码:**")
                 code_context_parts.append(f"```{language}")
                 code_context_parts.append(slice.function_code)
                 code_context_parts.append("```\n")
@@ -162,6 +172,16 @@ class LLMAnalyzer:
 
 ## 审查要求
 请分析以上代码变更，识别潜在的问题和改进建议。
+
+**重要**: 请仔细对比 diff 信息：
+- 以 `+` 开头的行是本次 PR 新增的代码
+- 以 `-` 开头的行是本次 PR 删除的代码
+- 以空格开头的行是上下文代码（未修改）
+
+请基于 diff 信息判断：
+1. 新增的代码是否正确实现了预期功能
+2. 是否存在遗漏的修改（例如只修改了部分实例）
+3. 修复是否真正生效
 
 对于每个问题，请提供：
 1. 严重程度 (HIGH/MEDIUM/LOW/INFO)
