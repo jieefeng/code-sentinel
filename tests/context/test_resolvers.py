@@ -2,8 +2,10 @@
 
 import os
 import tempfile
+from unittest.mock import Mock
 
 from src.context.resolver import FileContentResolver
+from src.context.resolvers.github import GitHubAPIResolver
 from src.context.resolvers.local import LocalFSResolver
 
 
@@ -46,3 +48,31 @@ def test_local_fs_resolver_with_relative_path():
         resolver = LocalFSResolver(tmpdir)
         content = resolver.get_content("test.py")
         assert content == "x = 1"
+
+
+def test_github_resolver_reads_file():
+    """Test reading a file via GitHub API."""
+    import base64
+
+    mock_client = Mock()
+    mock_response = Mock()
+    content_b64 = base64.b64encode(b"def foo(): pass").decode()
+    mock_response.json.return_value = {"content": content_b64}
+    mock_response.raise_for_status = Mock()
+    mock_client.session.get.return_value = mock_response
+
+    resolver = GitHubAPIResolver(mock_client, "owner", "repo", "abc123")
+    content = resolver.get_content("src/foo.py")
+
+    assert content == "def foo(): pass"
+    mock_client.session.get.assert_called_once()
+
+
+def test_github_resolver_returns_none_on_error():
+    """Test that API errors return None."""
+    mock_client = Mock()
+    mock_client.session.get.side_effect = Exception("Not Found")
+
+    resolver = GitHubAPIResolver(mock_client, "owner", "repo", "abc123")
+    content = resolver.get_content("missing.py")
+    assert content is None
