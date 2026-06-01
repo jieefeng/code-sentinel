@@ -10,6 +10,12 @@ from pydantic import BaseModel, ValidationError
 from .models import ReviewResult, Issue, Severity, CodeLocation, ConfidenceThreshold
 from .languages.base import CodeSlice
 
+# MiniMax API default configuration
+MINIMAX_API_URL = "https://api.minimax.chat/v1/text/chatcompletion_v2"
+MINIMAX_DEFAULT_MODEL = "MiniMax-Text-01"
+
+SYSTEM_PROMPT = "你是一位资深代码审查专家，擅长识别代码中的安全漏洞、性能问题和质量问题。你的任务是分析代码变更，识别潜在的问题，并提供具体的改进建议。你必须返回有效的 JSON 格式。"
+
 
 class LLMAnalyzer:
     """Analyze code using LLM."""
@@ -43,7 +49,7 @@ class LLMAnalyzer:
             json={
                 "model": self.model,
                 "messages": [
-                    {"role": "system", "content": "你是一位资深代码审查专家，擅长识别代码中的安全漏洞、性能问题和质量问题。你的任务是分析代码变更，识别潜在的问题，并提供具体的改进建议。你必须返回有效的 JSON 格式。"},
+                    {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": prompt}
                 ],
                 "temperature": 0.1,
@@ -309,3 +315,105 @@ class LLMAnalyzer:
             result = ReviewResult(summary=result.summary, issues=filtered_issues)
 
         return result
+
+    def analyze_with_context(
+        self,
+        context: str,
+        confidence_threshold: Optional[ConfidenceThreshold] = None,
+    ) -> ReviewResult:
+        """Analyze using pre-built context string from ContextBuilder."""
+        prompt = self._build_enriched_prompt(context)
+        response = self.call_llm_api(prompt)
+        result = self.parse_response(response)
+        if confidence_threshold is not None:
+            filtered_issues = self.filter_issues(result.issues, confidence_threshold)
+            result = ReviewResult(summary=result.summary, issues=filtered_issues)
+        return result
+
+    def _build_enriched_prompt(self, context: str) -> str:
+        return f"""# 代码审查任务
+
+{context}
+
+## 审查要求
+请分析以上代码变更，识别潜在的问题和改进建议。
+
+**重要**: 请仔细对比 diff 信息：
+- 以 `+` 开头的行是本次 PR 新增的代码
+- 以 `-` 开头的行是本次 PR 删除的代码
+- 以空格开头的行是上下文代码（未修改）
+
+请基于 diff 信息判断：
+1. 新增的代码是否正确实现了预期功能
+2. 是否存在遗漏的修改
+3. 修复是否真正生效
+
+**调用链上下文**: 如果提供了调用链信息，请分析：
+1. 变更函数的调用者是否需要同步修改
+2. 被调用函数的行为变更是否会影响调用者
+3. 跨文件的影响范围
+
+对于每个问题，请提供：
+1. 严重程度 (HIGH/MEDIUM/LOW/INFO)
+2. 问题分类 (SECURITY/PERFORMANCE/BUG/STYLE/OTHER)
+3. 问题标题
+4. 详细描述
+5. 修复建议
+6. 问题位置（文件名和行号）
+7. 触发问题的代码片段
+8. 所在函数或方法名
+9. 该函数对应的 diff 变更片段
+10. 置信度 (0.0-1.0)
+
+请以 JSON 格式返回结果。
+
+## JSON 格式
+```json
+{{{{
+  "summary": "审查总结",
+  "issues": [
+    {{{{
+      "id": "ISSUE-001",
+      "severity": "HIGH",
+      "category": "SECURITY",
+      "title": "问题标题",
+      "description": "问题描述",
+      "suggestion": "修复建议",
+      "location": {{{{"file": "文件名", "start_line": 10, "end_line": 20}}}},
+      "code_snippet": "10  代码内容",
+      "function_name": "ClassName.methodName",
+      "diff_hunk": "@@ -10,6 +10,8 @@",
+      "confidence": 0.9
+    }}}}
+  ]
+}}}}
+```"""
+
+
+class MiniMaxLLMAnalyzer(LLMAnalyzer):
+    """Analyze code using MiniMax LLM API."""
+
+    def __init__(self, api_key: str, model: Optional[str] = None):
+        super().__init__(api_key=api_key, api_url=MINIMAX_API_URL, model=model or MINIMAX_DEFAULT_MODEL)
+
+    def call_llm_api(self, prompt: str) -> str:
+        response = httpx.post(
+            self.api_url,
+            json={
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt}
+                ],
+                "temperature": 0.1,
+                "max_tokens": 4000
+            },
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json"
+            },
+            timeout=120.0
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data["choices"][0]["message"]["content"]
