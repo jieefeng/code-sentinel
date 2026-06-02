@@ -393,8 +393,8 @@ class LLMAnalyzer:
 class MiniMaxLLMAnalyzer(LLMAnalyzer):
     """Analyze code using MiniMax LLM API."""
 
-    def __init__(self, api_key: str, model: Optional[str] = None):
-        super().__init__(api_key=api_key, api_url=MINIMAX_API_URL, model=model or MINIMAX_DEFAULT_MODEL)
+    def __init__(self, api_key: str, model: Optional[str] = None, api_url: Optional[str] = None):
+        super().__init__(api_key=api_key, api_url=api_url or MINIMAX_API_URL, model=model or MINIMAX_DEFAULT_MODEL)
 
     def call_llm_api(self, prompt: str) -> str:
         response = httpx.post(
@@ -416,4 +416,6 @@ class MiniMaxLLMAnalyzer(LLMAnalyzer):
         )
         response.raise_for_status()
         data = response.json()
+        if "choices" not in data:
+            raise ValueError(f"API response missing 'choices' field. Response: {data}")
         return data["choices"][0]["message"]["content"]
