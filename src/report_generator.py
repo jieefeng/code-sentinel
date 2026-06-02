@@ -88,8 +88,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                         {% endif %}
                         <span class="text-gray-400 text-xs ml-auto">{{ issue.location.file }}:{{ issue.location.start_line }}-{{ issue.location.end_line }}</span>
                     </div>
-                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
-                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>{{ issue.code_snippet }}</code></pre>
+                    <div class="px-4 py-3 overflow-x-auto" style="background-color:#ffffff;">
+                        <pre class="text-sm leading-relaxed" style="margin:0;font-family:'Fira Code','Consolas',monospace;color:#1f2328;"><code>{{ issue.code_snippet }}</code></pre>
                     </div>
                     {% if issue.diff_hunk %}
                     <details class="border-t border-gray-200">

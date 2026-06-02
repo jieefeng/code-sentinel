@@ -28,7 +28,7 @@
 
         <div class="bg-white rounded-lg shadow-md p-6 mb-8">
             <h2 class="text-xl font-semibold text-gray-800 mb-4">变更总结</h2>
-            <p class="text-gray-700">本次 PR 主要修复了优惠券分摊计算的精度丢失问题，核心逻辑从逐项四舍五入改为‘前 n-1 项按比例计算 + 最后一项兜底剩余’，确保总额严格等于优惠券面额，同时将最终结果统一保留 2 位小数（HALF_UP）。该修复正确且必要。但存在两处关键缺陷：(1) `calcPerCouponAmount` 中未对 `totalAmount` 做零值校验，可能导致除零异常；(2) `calcCartPromotion` 中满减金额计算虽优化了乘除顺序，但未同步应用兜底修正逻辑，仍存在累计舍入误差（如多个商品分摊时 sum(reduceAmount) ≠ fullReduction.getReducePrice()）。此外，`setScale(2, HALF_UP)` 在循环内执行，但 `couponAmount` 可能为负数或 NaN（未校验输入），且未处理 `divide` 的 `ArithmeticException`（如 totalAmount=0）。整体修复方向正确，但健壮性和一致性不足。</p>
+            <p class="text-gray-700">本次 PR 主要修复优惠券分摊金额精度丢失问题，核心逻辑从逐项四舍五入改为前 n-1 项按比例计算、最后一项补余，确保总额精确等于优惠券面额，整体方案合理。但存在两处关键缺陷：(1) `calcPerCouponAmount` 中未对 `totalAmount` 做零值校验，可能导致除零异常；(2) `calcCartPromotion` 中满减计算虽优化了乘除顺序，但未同步应用与优惠券一致的‘补余机制’，仍存在分摊总和不等于满减总额的风险（尤其在多 SKU 同 SPU 场景下）。此外，`setScale(2, HALF_UP)` 在循环中重复调用且未处理负值/NaN 边界，存在潜在精度与健壮性隐患。</p>
         </div>
 
         <div class="bg-white rounded-lg shadow-md p-6 mb-8">
@@ -68,7 +68,7 @@
                     </div>
                 </div>
 
-                <p class="text-gray-700 mb-4">当 orderItemList 非空但 totalAmount == 0（例如所有商品价格为 BigDecimal.ZERO）时，`orderItem.getProductPrice().divide(totalAmount, ...)` 将抛出 ArithmeticException: Division by zero。该异常未被捕获或防御，会导致下单流程中断。PR 未添加任何零值检查，违反金融计算基本安全原则。</p>
+                <p class="text-gray-700 mb-4">当 orderItemList 非空但所有商品价格均为 0（如赠品、价格未初始化）时，calcTotalAmount() 返回 BigDecimal.ZERO，后续 divide(totalAmount, ...) 将抛出 ArithmeticException。该异常未被捕获或防御，将导致下单流程中断。</p>
 
                 
                 <div class="traceability-section mb-4 border border-gray-200 rounded-lg overflow-hidden">
@@ -77,25 +77,10 @@
                         
                         <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium">OmsPortalOrderServiceImpl.calcPerCouponAmount</code>
                         
-                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:674-689</span>
+                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:674-674</span>
                     </div>
-                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
-                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>674  private void calcPerCouponAmount(List<OmsOrderItem> orderItemList, SmsCoupon coupon) {
-675      BigDecimal totalAmount = calcTotalAmount(orderItemList);
-676      BigDecimal couponAmountTotal = coupon.getAmount();
-677      BigDecimal remainingAmount = couponAmountTotal;
-678      int size = orderItemList.size();
-679      for (int i = 0; i < size; i++) {
-680          OmsOrderItem orderItem = orderItemList.get(i);
-681          BigDecimal couponAmount;
-682          if (i < size - 1) {
-683              //(商品价格/可用商品总价)*优惠券面额
-684              couponAmount = orderItem.getProductPrice().divide(totalAmount, 3, RoundingMode.HALF_EVEN).multiply(couponAmountTotal);
-685              remainingAmount = remainingAmount.subtract(couponAmount);
-686          } else {
-687              // last item gets the remainder to ensure total equals coupon amount
-688              couponAmount = remainingAmount;
-689          }</code></pre>
+                    <div class="px-4 py-3 overflow-x-auto" style="background-color:#ffffff;">
+                        <pre class="text-sm leading-relaxed" style="margin:0;font-family:'Fira Code','Consolas',monospace;color:#1f2328;"><code>674  BigDecimal totalAmount = calcTotalAmount(orderItemList);</code></pre>
                     </div>
                     
                     <details class="border-t border-gray-200">
@@ -235,18 +220,18 @@
 
                 <div class="bg-gray-50 rounded-lg p-4 mb-4">
                     <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
-                    <p class="text-gray-700">在计算前显式检查 totalAmount.compareTo(BigDecimal.ZERO) == 0，若为零则根据业务规则处理（如抛出明确业务异常、设所有 couponAmount=0 或按数量均分）。推荐抛出 IllegalArgumentException 并附带上下文信息。</p>
+                    <p class="text-gray-700">在计算前添加 totalAmount.compareTo(BigDecimal.ZERO) == 0 的校验，若为零则根据业务策略统一设 couponAmount=0 或抛出明确业务异常（如 IllegalArgumentException），并记录 warn 日志。</p>
                 </div>
 
                 <div class="flex items-center justify-between text-sm text-gray-500">
-                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:674-689</span>
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:674-674</span>
                     <span>置信度: 98%</span>
                 </div>
             </div>
             
             <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-002">
                 <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-lg font-semibold text-gray-800">calcCartPromotion 中满减分摊未采用兜底修正，仍存在舍入误差累积</h3>
+                    <h3 class="text-lg font-semibold text-gray-800">calcCartPromotion 中满减分摊未采用补余机制，仍存在总额偏差风险</h3>
                     <div class="flex space-x-2">
                         <span class="px-3 py-1 rounded-full text-sm font-medium severity-medium">
                             MEDIUM
@@ -257,7 +242,7 @@
                     </div>
                 </div>
 
-                <p class="text-gray-700 mb-4">PR 在 calcPerCouponAmount 中修复了优惠券分摊的精度问题（使用兜底法保证总和精确），但在 calcCartPromotion 的满减（promotionType == 4）分支中，仅优化了乘除顺序（`multiply().divide()` 替代 `divide().multiply()`），却未采用相同的兜底策略。当前逻辑对每个商品独立计算 `reduceAmount` 并直接 `setScale(2, HALF_EVEN)`，导致多个商品的 reduceAmount 总和可能不等于 fullReduction.getReducePrice()（与 Issue #356 同类问题）。例如：总价 30.00，满减 10.00，三件 10.00 商品 → 每件 reduceAmount = (10*10)/30 = 3.333... → setScale(2,HALF_EVEN)=3.33 → 总和 9.99。</p>
+                <p class="text-gray-700 mb-4">虽然 PR 优化了满减计算的乘除顺序（先 multiply 后 divide），避免了中间除法精度损失，但仍未解决多商品分摊后四舍五入导致的总额偏差问题（如 3 个 10 元商品，满减 10 元，原算法每项得 3.33，总和 9.99）。当前代码对每个 OmsCartItem 独立计算 reduceAmount 并 setScale(2)，未像优惠券逻辑一样使用 '前 n-1 补余' 策略，因此满减总额仍可能 ≠ fullReduction.getReducePrice()。</p>
 
                 
                 <div class="traceability-section mb-4 border border-gray-200 rounded-lg overflow-hidden">
@@ -266,15 +251,10 @@
                         
                         <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium">OmsPromotionServiceImpl.calcCartPromotion</code>
                         
-                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPromotionServiceImpl.java:100-105</span>
+                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPromotionServiceImpl.java:102-102</span>
                     </div>
-                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
-                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>100                         //(商品原价/总价)*满减金额，使用 multiply-divide 顺序避免 divide 精度损失
-101                         PmsSkuStock skuStock= getOriginalPrice(promotionProduct, item.getProductSkuId());
-102                         BigDecimal originalPrice = skuStock.getPrice();
-103                         BigDecimal reduceAmount = originalPrice.multiply(fullReduction.getReducePrice()).divide(totalAmount, 2, RoundingMode.HALF_EVEN);
-104                         cartPromotionItem.setReduceAmount(reduceAmount);
-105                         cartPromotionItem.setRealStock(skuStock.getStock()-skuStock.getLockStock());</code></pre>
+                    <div class="px-4 py-3 overflow-x-auto" style="background-color:#ffffff;">
+                        <pre class="text-sm leading-relaxed" style="margin:0;font-family:'Fira Code','Consolas',monospace;color:#1f2328;"><code>102  BigDecimal reduceAmount = originalPrice.multiply(fullReduction.getReducePrice()).divide(totalAmount, 2, RoundingMode.HALF_EVEN);</code></pre>
                     </div>
                     
                     <details class="border-t border-gray-200">
@@ -371,18 +351,18 @@
 
                 <div class="bg-gray-50 rounded-lg p-4 mb-4">
                     <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
-                    <p class="text-gray-700">在满减分支中，应复用与 calcPerCouponAmount 相同的兜底算法：计算前 n-1 个商品的 reduceAmount（保留足够精度，如 scale=6），累加并从 totalReduce 中减去，最后一个商品取 remainder，最后统一 setScale(2, RoundingMode.HALF_UP)。</p>
+                    <p class="text-gray-700">在满减分支内（promotionType == 4），应仿照 calcPerCouponAmount 实现补余逻辑：计算 itemList 总原价 totalOriginalAmount，对前 size-1 个 item 计算分摊，最后一个 item 取剩余金额，确保 reduceAmount 总和严格等于 fullReduction.getReducePrice()。</p>
                 </div>
 
                 <div class="flex items-center justify-between text-sm text-gray-500">
-                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPromotionServiceImpl.java:100-105</span>
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPromotionServiceImpl.java:102-102</span>
                     <span>置信度: 95%</span>
                 </div>
             </div>
             
             <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-003">
                 <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 中 setScale(2, HALF_UP) 应在兜底后统一执行，而非每轮循环执行</h3>
+                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 中 couponAmount.setScale(2, HALF_UP) 可能导致负值或 NaN 异常传播</h3>
                     <div class="flex space-x-2">
                         <span class="px-3 py-1 rounded-full text-sm font-medium severity-medium">
                             MEDIUM
@@ -393,7 +373,7 @@
                     </div>
                 </div>
 
-                <p class="text-gray-700 mb-4">当前代码在每次循环内对 `couponAmount` 执行 `setScale(2, RoundingMode.HALF_UP)`，但 `remainingAmount` 的计算基于未舍入的高精度值（line 684 结果是 scale=3）。这虽不影响最终总和（因最后一项用 remainingAmount），但导致中间 `remainingAmount` 累积了未舍入的误差，且 `couponAmount` 被过早截断（如 3.333 → 3.33），使 `remainingAmount` 计算失真。正确做法是：所有中间计算保持高精度（如 scale=6），仅在赋值给 orderItem 前对最终值 setScale。</p>
+                <p class="text-gray-700 mb-4">setScale(2, RoundingMode.HALF_UP) 对非正数或 NaN 输入行为未定义（Javadoc 明确指出：如果此 BigDecimal 为零或负数，则结果为零；但 NaN 会抛出 ArithmeticException）。而 couponAmount 来源于 multiply/divide 运算，若输入数据含 NaN（如 productPrice 或 totalAmount 为 NaN）或极端精度溢出，setScale 将失败。当前无任何前置校验或 try-catch。</p>
 
                 
                 <div class="traceability-section mb-4 border border-gray-200 rounded-lg overflow-hidden">
@@ -402,12 +382,10 @@
                         
                         <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium">OmsPortalOrderServiceImpl.calcPerCouponAmount</code>
                         
-                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:689-691</span>
+                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:689-689</span>
                     </div>
-                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
-                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>689          }
-690          couponAmount = couponAmount.setScale(2, RoundingMode.HALF_UP);
-691          orderItem.setCouponAmount(couponAmount);</code></pre>
+                    <div class="px-4 py-3 overflow-x-auto" style="background-color:#ffffff;">
+                        <pre class="text-sm leading-relaxed" style="margin:0;font-family:'Fira Code','Consolas',monospace;color:#1f2328;"><code>689  couponAmount = couponAmount.setScale(2, RoundingMode.HALF_UP);</code></pre>
                     </div>
                     
                     <details class="border-t border-gray-200">
@@ -547,18 +525,18 @@
 
                 <div class="bg-gray-50 rounded-lg p-4 mb-4">
                     <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
-                    <p class="text-gray-700">将 `couponAmount = couponAmount.setScale(2, RoundingMode.HALF_UP);` 移至循环末尾赋值前，并确保 `couponAmount` 在中间计算中保持足够精度（如 divide 使用 scale=6）。或者更优：仅对最终 `couponAmount`（含最后一项）做 setScale，中间 `remainingAmount` 始终用高精度运算。</p>
+                    <p class="text-gray-700">在调用 setScale 前增加校验：if (couponAmount == null || couponAmount.signum() == 0 || couponAmount.compareTo(BigDecimal.ZERO) == 0) { couponAmount = BigDecimal.ZERO; } else if (couponAmount.isNaN()) { throw new IllegalArgumentException("Invalid coupon amount: NaN"); }。同时建议在上游确保输入 BigDecimal 不为 null/NaN。</p>
                 </div>
 
                 <div class="flex items-center justify-between text-sm text-gray-500">
-                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:689-691</span>
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:689-689</span>
                     <span>置信度: 92%</span>
                 </div>
             </div>
             
             <div class="bg-white rounded-lg shadow-md p-6" id="issue-ISSUE-004">
                 <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 中 redundant comment and inconsistent rounding mode usage</h3>
+                    <h3 class="text-lg font-semibold text-gray-800">calcPerCouponAmount 中 redundant variable 'size' declaration</h3>
                     <div class="flex space-x-2">
                         <span class="px-3 py-1 rounded-full text-sm font-medium severity-low">
                             LOW
@@ -569,7 +547,7 @@
                     </div>
                 </div>
 
-                <p class="text-gray-700 mb-4">注释 '// last item gets the remainder to ensure total equals coupon amount' 正确但冗余（已由代码清晰体现）；且 `divide(..., 3, RoundingMode.HALF_EVEN)` 使用 scale=3 是临时精度，而最终输出为 scale=2，易引发维护者误解。建议移除冗余注释，并在注释中说明为何中间用 scale=3（如 'intermediate precision to minimize rounding error before final scaling'）。</p>
+                <p class="text-gray-700 mb-4">int size = orderItemList.size() 是冗余变量，可直接在 for 循环中使用 orderItemList.size()，提升可读性并减少局部变量数量。</p>
 
                 
                 <div class="traceability-section mb-4 border border-gray-200 rounded-lg overflow-hidden">
@@ -578,10 +556,10 @@
                         
                         <code class="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-xs font-medium">OmsPortalOrderServiceImpl.calcPerCouponAmount</code>
                         
-                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:687-687</span>
+                        <span class="text-gray-400 text-xs ml-auto">mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:677-677</span>
                     </div>
-                    <div class="bg-gray-900 px-4 py-3 overflow-x-auto">
-                        <pre class="text-sm leading-relaxed text-gray-300" style="margin:0;font-family:'Fira Code','Consolas',monospace;"><code>687              // last item gets the remainder to ensure total equals coupon amount</code></pre>
+                    <div class="px-4 py-3 overflow-x-auto" style="background-color:#ffffff;">
+                        <pre class="text-sm leading-relaxed" style="margin:0;font-family:'Fira Code','Consolas',monospace;color:#1f2328;"><code>677  int size = orderItemList.size();</code></pre>
                     </div>
                     
                     <details class="border-t border-gray-200">
@@ -721,11 +699,11 @@
 
                 <div class="bg-gray-50 rounded-lg p-4 mb-4">
                     <h4 class="text-sm font-semibold text-gray-600 mb-2">修复建议</h4>
-                    <p class="text-gray-700">删除行 687 的冗余注释；在 line 684 的 divide 调用前添加注释说明中间精度选择原因。</p>
+                    <p class="text-gray-700">将 'int size = orderItemList.size();' 删除，for 循环改为 'for (int i = 0; i < orderItemList.size(); i++)'。</p>
                 </div>
 
                 <div class="flex items-center justify-between text-sm text-gray-500">
-                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:687-687</span>
+                    <span>mall-portal/src/main/java/com/macro/mall/portal/service/impl/OmsPortalOrderServiceImpl.java:677-677</span>
                     <span>置信度: 85%</span>
                 </div>
             </div>
