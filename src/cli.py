@@ -122,7 +122,7 @@ def review(pr_url: str, token: str, provider: str, api_key: str, api_url: str, m
         if provider == "minimax":
             minimax_key = api_key or os.environ.get("MINIMAX_API_KEY")
             minimax_model = model or os.environ.get("MINIMAX_MODEL", "MiniMax-Text-01")
-            llm_analyzer = MiniMaxLLMAnalyzer(api_key=minimax_key, model=minimax_model)
+            llm_analyzer = MiniMaxLLMAnalyzer(api_key=minimax_key, model=minimax_model, api_url=api_url)
             click.echo(f"Using MiniMax model: {llm_analyzer.model}")
         else:
             llm_analyzer = LLMAnalyzer(api_key=api_key, api_url=api_url, model=model)
